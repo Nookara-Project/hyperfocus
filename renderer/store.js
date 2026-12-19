@@ -4,12 +4,17 @@
    gameRunning, BUSY, STATUS_TEXT, SOCIAL_COLORS, safeColor, reduceMotion, syncMusic, visible, revealed, needLogin,
    joinPublicBeta, betaVer, buyUrlOf, descOf, effStatus, winOnly, WINONLY_TITLE, pageTrailer:writable */
 
+// ── the STORE tab ────────────────────────────────────────────────────────────
+// Community + official games from community api.php a=store (signed in). Views: home (featured banner + a row per
+// category), a category's grid, search results, and a game's page (media viewer, info column, like, wishlist,
+// Add to library / Buy / Play). Back / Esc / controller B go back through the views you came through.
+// The list is kept for 2 minutes (opening the tab after that, or F5 on it, fetches it again).
 const STORE_TTL = 2 * 60 * 1000;
 const store = {
-  data: null, map: null, at: 0, loading: null, error: '', ver: 0, lver: 0,
+  data: null, map: null, at: 0, loading: null, error: '', ver: 0, lver: 0, // ver = new data (full redraw), lver = likes / wishlist changed (cards)
   view: { kind: 'home' }, stack: [], q: '', key: '', user: '', shownTab: '', scrollTo: null, feat: 0,
 };
-let page = null;
+let page = null; // the open game page: { id, g, box, buy, facts, key, stopMedia, pauseMedia, nav }
 const NOTIFY_LABEL = { email: 'email', ember: 'Ember DM', both: 'email and Ember DM' };
 const CHIP_LABEL = { wishlist: 'Wishlist', new: 'New', official: 'Official', liked: 'Most liked', soon: 'Coming soon', early: 'Early access',
   popular: 'Most played', free: 'Free', paid: 'Paid', controller: 'Controller', apps: 'Apps' };
@@ -27,11 +32,13 @@ function loadStore(force = false) {
     return d;
   }, e => { store.error = e.message || String(e); return null; })
     .finally(() => { store.loading = null; renderStore(); });
-  renderStore();
+  renderStore(); // (the loading state)
   return store.loading;
 }
+// F5 on the store tab
 function storeReload() { loadStore(true).then(d => { if (d) toast('Store refreshed.', 'ok'); else if (store.error) toast(store.error, 'err'); }); }
 
+// ── navigation ───────────────────────────────────────────────────────────────
 const storeScroll = () => $('#st-scroll');
 function storeGo(view) {
   stopPageMedia();
@@ -63,6 +70,7 @@ function storeHome() {
   store.scrollTo = 0;
   renderStore();
 }
+// (gamepad.js: is there anywhere for B to go back to?)
 function storeCanGoBack() { return tab === 'store' && !!S && (store.stack.length > 0 || !!store.q); }
 function openStorePage(id) {
   if (store.view.kind === 'game' && store.view.id === id) return;
@@ -79,22 +87,26 @@ let qTimer = null;
 $('#st-q').addEventListener('input', e => { clearTimeout(qTimer); const v = e.target.value; qTimer = setTimeout(() => setStoreQuery(v), 120); });
 $('#st-q').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !e.target.value) return;
-  e.stopPropagation();
+  e.stopPropagation(); // (only clear the search)
   clearTimeout(qTimer);
   setStoreQuery('');
 });
 document.querySelector('#st-top .sq-ico').innerHTML = ICONS.search;
 $('#st-back').innerHTML = ICONS.arrowLeft;
 $('#st-back').addEventListener('click', () => storeBack());
+// a game page: arrow keys flip through its pictures
 document.addEventListener('keydown', e => {
   if (tab !== 'store' || !page?.nav || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   if (document.querySelector('.modal-back[data-id], .menu:not([hidden])') || e.target.closest?.('input, textarea, select, video')) return;
   page.nav(e.key === 'ArrowLeft' ? -1 : 1);
 });
+// bought something in the browser: the list is stale - get a fresh one when you come back
 addEventListener('focus', () => { if (tab === 'store' && store.data && store.at === 0) loadStore(true); });
 
+// ── helpers ──────────────────────────────────────────────────────────────────
 const sGame = id => store.map?.get(id) || null;
 const appOf = g => apps().find(a => a.id === g.id) || null;
+// in your library? (community: settings.community; official: settings.library - or installed / running / a beta picked)
 function storeInLib(g) {
   const a = appOf(g);
   if (a && inLibrary(a)) return true;
@@ -104,12 +116,14 @@ const byLine = g => (g.official ? 'Hyperfocus' : `by ${g.author || '?'}`);
 const artOf = g => g.background || httpsUrl(g.trailerPoster) || g.banners?.find(b => b?.image)?.image || '';
 const isFresh = g => g.stage !== 'soon' && g.released > 0 && Date.now() / 1000 - g.released < 60 * 86400;
 const shortText = (s, n = 180) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}...` : s; };
+// a picture that falls back to the star pattern (never a gradient) if it doesn't load
 function artImg(src, cls = '') {
   if (!src) return el('span', { class: `art-none ${cls}` });
   const img = el('img', { src, alt: '', class: cls, loading: 'lazy' });
   img.addEventListener('error', () => img.replaceWith(el('span', { class: `art-none ${cls}` })), { once: true });
   return img;
 }
+// "logo": an image, or text to print
 function logoEl(g, imgCls, textCls) {
   const v = String(g.logo || '').trim();
   const text = () => el('div', { class: textCls, text: v && !isUrl(v) ? v : g.name });
@@ -118,9 +132,13 @@ function logoEl(g, imgCls, textCls) {
   img.addEventListener('error', () => img.replaceWith(text()), { once: true });
   return img;
 }
-function priceEl(g, big = false, libLabel = true) {
+// price: "Free" / "300 credits" / [-25%] ~~400~~ 300 / "In library" / "Owned" - never a price for a coming-soon
+// game (its release date / "Coming soon" instead). "In library" only when it is; "Owned" only for a PAID game you
+// own (bought, or a game key) but haven't added - a free game is never "owned" (SPEC-keys.md).
+function priceEl(g, big = false, libLabel = true) { // (libLabel false = the buy box: the price you'd pay)
   const p = priceView(g);
   const cls = big ? 'price big' : 'price';
+  if (offForYou(g) && !(libLabel && storeInLib(g))) return el('span', { class: `${cls} unavail`, title: g.unavailableNote || "Can't be bought or played right now" }, el('span', { class: 'pr-ico', html: ICONS.lock }), 'Unavailable');
   if (g.stage === 'soon' && !g.keyed) return el('span', { class: `${cls} soon`, title: stageInfo(g)?.title || '' }, el('span', { class: 'pr-ico', html: ICONS.calendar }), capWord(stageInfo(g, true)?.text || 'coming soon'));
   if (libLabel && storeInLib(g)) return el('span', { class: `${cls} owned` }, el('span', { class: 'pr-ico', html: ICONS.check }), 'In library');
   if (!p.full) return el('span', { class: `${cls} free`, text: 'Free' });
@@ -137,10 +155,12 @@ function stageTagEl(g, cls = 'sc-stage') {
   return s ? el('span', { class: `${cls} ${s.kind}`, title: stageInfo(g).title, text: s.text }) : null;
 }
 
+// macOS: "Windows only" next to the stage tag (nothing on Windows, or for a game with a Mac build)
 function winOnlyTagEl(g, cls = 'sc-stage') {
   return winOnly(g) ? el('span', { class: `${cls} win`, title: WINONLY_TITLE }, el('span', { class: 'wo-ico', html: ICONS.windows }), 'Windows only') : null;
 }
 
+// ── a game card (rows, grids, the new games popup) ──────────────────────────
 function storeCard(g, i = 0, onclick = null) {
   const mine = storeInLib(g);
   return el('button', {
@@ -158,6 +178,9 @@ function storeCard(g, i = 0, onclick = null) {
   el('span', { class: 'sc-foot' }, likesEl(g), priceEl(g)));
 }
 
+// ── home: featured banner + a row per category ───────────────────────────────
+// The banner rotates through New Releases (topped up with the most played / official games), 8 s each; hovering
+// holds it. The thin bar under the current pick fills up while it waits.
 function featuredList() {
   const d = store.data;
   const ids = [];
@@ -178,6 +201,7 @@ function featuredBox(list) {
   const show = (j, first = false) => {
     i = store.feat = (j + list.length) % list.length;
     const g = list[i];
+    // crossfade the picture
     const node = artImg(artOf(g), 'fa-img');
     const old = [...art.children];
     const done = () => { requestAnimationFrame(() => node.classList.add('on')); setTimeout(() => old.forEach(o => o.remove()), 700); };
@@ -256,12 +280,14 @@ function storeSkeleton() {
   return [el('div', { class: 'sk sk-feat' }), ...[0, 1].map(() => el('div', { class: 'st-sec' }, el('div', { class: 'sk sk-h' }), el('div', { class: 'sk-row' }, ...[0, 1, 2, 3, 4].map(card))))];
 }
 
+// ── a game's page ────────────────────────────────────────────────────────────
 function setPageTrailer(on) {
   if (pageTrailer === on) return;
-  pageTrailer = on;
+  pageTrailer = on; // (app.js shouldPlay: the music fades out while it plays, like the trailer window)
   syncMusic();
 }
 function stopPageMedia() { page?.stopMedia?.(); }
+// the window went to the tray: stop the trailer where it is
 function storePausePage() { page?.pauseMedia?.(); }
 // trailer first, then the banners (the game's store art - the library view doesn't show them); a thumbnail strip
 // under it. The trailer starts by itself MUTED (the poster shows until it plays / if it can't); the launcher music
@@ -277,7 +303,7 @@ function mediaViewer(g) {
   let i = 0, video = null;
   const stopVideo = () => {
     if (!video) return;
-    try { video.pause(); video.removeAttribute('src'); video.load(); } catch {  }
+    try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* going away */ }
     video = null;
     setPageTrailer(false);
   };
@@ -295,13 +321,14 @@ function mediaViewer(g) {
     let node;
     if (it.kind === 'video') {
       node = video = el('video', { class: 'sp-video', controls: true, playsinline: true, preload: first ? 'auto' : 'metadata', poster: it.poster || null });
-      video.muted = true;
+      video.muted = true; // (autoplay muted; the controls unmute it)
       video.src = it.src;
       const v = video;
       const audible = () => { if (v === video) setPageTrailer(!v.paused && !v.ended && !v.muted && v.volume > 0); };
       for (const ev of ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange']) v.addEventListener(ev, audible);
-      if (first && visible) v.play().catch(() => {});
+      if (first && visible) v.play().catch(() => {}); // (opening the page: only the first item, and only while the window shows)
       v.addEventListener('error', () => { if (v === video) stage.append(el('div', { class: 'sp-err', text: "Couldn't play this trailer." })); });
+      // a controller's A press is a synthetic click, which the player's own controls ignore: play / pause for it
       v.addEventListener('click', e => { if (!e.isTrusted) (v.paused ? v.play().catch(() => {}) : v.pause()); });
     } else {
       node = artImg(it.src, 'sp-img');
@@ -309,6 +336,7 @@ function mediaViewer(g) {
     }
     stage.replaceChildren(node, ...nav);
     thumbs.forEach((t, k) => t.classList.toggle('on', k === i));
+    // keep the current thumbnail in view (sideways only - never scroll the page)
     const t = thumbs[i];
     if (t && !first && (t.offsetLeft < strip.scrollLeft || t.offsetLeft + t.offsetWidth > strip.scrollLeft + strip.clientWidth)) strip.scrollLeft = t.offsetLeft - 7;
   };
@@ -318,13 +346,18 @@ function mediaViewer(g) {
     stop: stopVideo, pause: () => video?.pause(), nav: items.length > 1 ? d => show(i + d) : null,
   };
 }
+// unavailable games (staff or the creator switched them off) stay in the store; only staff (moderator / admin / owner) can still get them
+const isStaff = () => ['mod', 'admin', 'owner'].includes(S.account?.rank);
+const offForYou = g => !!g.unavailable && !isStaff();
+// the main button (+ the line under it): what you can do with this game right now
 function mainAction(g) {
   const a = appOf(g);
   const p = priceView(g);
   if (storeInLib(g)) {
     if (!a) return { label: 'In your library', icon: 'library', sub: '', run: () => setTab('library') };
-    const st = effStatus(a) || 'unavailable';
+    const st = effStatus(a) || 'unavailable'; // (a priced coming-soon game is 'soon' here, never 'buy')
     const go = () => { setTab('library'); selectApp(a.id); };
+    // a running / downloading game just opens in the library; everything else does what its Play button does
     if (gameRunning(a) || BUSY.includes(st) || ['soon', 'unavailable', 'running', 'winonly'].includes(st)) {
       return { label: 'In your library', icon: 'library', sub: gameRunning(a) ? 'playing now' : STATUS_TEXT[st] || '', run: go };
     }
@@ -332,6 +365,7 @@ function mainAction(g) {
     const [label, icon] = labelFor(a, st, S.jobs[a.id]);
     return { label, icon: st === 'ready' ? 'trailer' : icon, sub: 'In your library', run: () => { go(); primaryAction(a); } };
   }
+  if (offForYou(g)) return { label: 'Unavailable', icon: 'lock', cls: 'off', off: true, sub: g.unavailableNote || "It can't be bought or played right now", run: () => {} };
   if (g.stage === 'soon' && !g.keyed) {
     const s = stageInfo(g);
     return { label: g.wishlisted ? 'On your wishlist' : 'Wishlist', icon: g.wishlisted ? 'bookmarkCheck' : 'bookmark', cls: `wish${g.wishlisted ? ' on' : ''}`,
@@ -345,7 +379,7 @@ function mainAction(g) {
 const capWord = s => s.charAt(0).toUpperCase() + s.slice(1);
 function storeBuy(g) {
   hf.openUrl(g.buyUrl || buyUrlOf(g));
-  store.at = 0;
+  store.at = 0; // (fetch the list again when you come back - it'll say you own it)
   toast(`Finish buying ${g.name} on Nookara in your browser - it unlocks here right after.`);
 }
 async function storeAdd(g, btn) {
@@ -353,6 +387,7 @@ async function storeAdd(g, btn) {
   const r = await attempt(() => hf.libraryAdd(g.id));
   if (btn?.isConnected) btn.disabled = false;
   if (!r) { if (page) page.key = ''; refreshPage(); return null; }
+  // in the library = off the wishlist (the site does that itself for community games)
   if (g.wishlisted) {
     if (g.official) hf.storeWishlist(g.id, false).catch(() => {});
     setWish(g, { wishlisted: false, notify: '', wishlists: Math.max(0, (g.wishlists || 1) - 1) });
@@ -365,6 +400,7 @@ async function storeAdd(g, btn) {
 }
 function setWish(g, r) {
   Object.assign(g, { wishlisted: !!r.wishlisted, wishlistNotify: r.notify || '', wishlists: Number(r.wishlists) || 0 });
+  // keep "Your Wishlist" in step (it's first, newest first)
   const cats = store.data?.categories;
   if (!cats) return;
   let c = cats.find(x => x.id === 'wishlist');
@@ -385,6 +421,7 @@ async function wishSet(g, on, notify) {
   refreshPage();
   toast(r.wishlisted ? `${g.name} is on your wishlist - you'll hear by ${NOTIFY_LABEL[r.notify] || 'email'} when it's ${g.stage === 'soon' ? 'out or ' : ''}on sale.` : `${g.name} is off your wishlist.`, 'ok');
 }
+// the wishlist chooser: notify me by Email / Ember DM / both (+ remove)
 const wishMenu = el('div', { id: 'wl-menu', class: 'menu', hidden: true });
 document.body.append(wishMenu);
 function openWishMenu(btn, g) {
@@ -420,14 +457,17 @@ async function toggleLike(g, btn) {
   store.lver++;
   refreshPage();
 }
+// the buy box (price, main button, like + wishlist) - redrawn in place, so a playing trailer keeps playing
 function buyBlock(g) {
   const p = priceView(g);
   const m = mainAction(g);
   const main = el('button', { id: 'sp-main', class: `btn ${m.cls || ''}`, 'data-menu-btn': m.menu ? '' : null },
     el('span', { class: 'btn-ico', html: ICONS[m.icon] || '' }), el('span', { text: m.label }));
+  if (m.off) main.disabled = true;
   main.addEventListener('click', () => (m.menu ? openWishMenu(main, g) : m.run(main)));
   const like = el('button', { class: `sp-act like${g.liked ? ' on' : ''}`, title: g.liked ? 'Unlike' : 'Like', onclick: e => toggleLike(g, e.currentTarget) },
     el('span', { html: ICONS.heart }), el('span', { text: g.liked ? 'Liked' : 'Like' }), el('span', { class: 'n', text: String(g.likes || 0) }));
+  // (coming soon: the main button is the wishlist; a free game that's out has nothing to wait for)
   const wish = !storeInLib(g) && g.stage !== 'soon' && p.full > 0 && !g.owned ? el('button', { class: `sp-act wish${g.wishlisted ? ' on' : ''}`, 'data-menu-btn': '', title: 'Wishlist: get told when it goes on sale' },
     el('span', { html: ICONS[g.wishlisted ? 'bookmarkCheck' : 'bookmark'] }), el('span', { text: g.wishlisted ? 'Wishlisted' : 'Wishlist' })) : null;
   wish?.addEventListener('click', () => openWishMenu(wish, g));
@@ -447,7 +487,7 @@ function factsBlock(g) {
   if (g.stage === 'soon') add('calendar', 'Release', capWord(s?.text || 'coming soon'), 'soon');
   else if (g.released > 0) add('calendar', 'Released', new Date(g.released * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
   if (g.stage === 'early') add('sparkles', 'Stage', 'Early access', 'early');
-  if (winOnly(g)) add('windows', 'Platform', 'Windows only', 'muted');
+  if (winOnly(g)) add('windows', 'Platform', 'Windows only', 'muted'); // (macOS)
   if (!g.official && g.players > 0) add('users', 'Players', Number(g.players).toLocaleString());
   add('activity', 'Plays (30 days)', Number(g.plays30 || 0).toLocaleString());
   add('heart', 'Likes', Number(g.likes || 0).toLocaleString());
@@ -459,6 +499,7 @@ function factsBlock(g) {
   if (g.size > 0) add('drive', 'Size', fmtBytes(g.size));
   return rows;
 }
+// public betas you could join (or are in) - only known for games in the game list
 function betasBlock(g) {
   const a = appOf(g);
   const list = (S.betas?.[g.id] || []).filter(b => b.public || b.member);
@@ -543,6 +584,7 @@ function refreshPage() {
   P.facts.replaceChildren(...factsBlock(g));
 }
 
+// ── draw ─────────────────────────────────────────────────────────────────────
 function renderChips() {
   const cats = store.data?.categories || [];
   const v = store.view;
@@ -554,6 +596,7 @@ function renderChips() {
 }
 function renderStore() {
   if (!S || typeof tab === 'undefined') return;
+  // somebody else signed in (or nobody): forget the last person's store
   const who = S.account?.username || '';
   if (who !== store.user) {
     stopPageMedia();
@@ -565,7 +608,7 @@ function renderStore() {
   const opened = tab === 'store' && store.shownTab !== 'store';
   store.shownTab = tab;
   if (tab !== 'store' || !S.account || S.offlineMode) { if (page) { page.pauseMedia?.(); setPageTrailer(false); } return; }
-  if (opened || (!store.data && !store.loading && !store.error)) loadStore();
+  if (opened || (!store.data && !store.loading && !store.error)) loadStore(); // (a list older than 2 minutes gets fetched again)
   const v = store.view;
   $('#st-back').hidden = !store.stack.length && !store.q;
   const key = JSON.stringify([store.ver, v.kind === 'game' ? 0 : store.lver, v, store.q, store.error, !store.data && !!store.loading,
@@ -573,7 +616,7 @@ function renderStore() {
   if (key !== store.key) {
     store.key = key;
     renderChips();
-    stopPageMedia();
+    stopPageMedia(); // (a detached video would keep playing; gamePage below sets the new page)
     page = null;
     let nodes;
     if (!store.data) {
@@ -590,6 +633,9 @@ function renderStore() {
   } else if (v.kind === 'game') refreshPage();
 }
 
+// ── new games since you were last here ───────────────────────────────────────
+// After the opening (and only signed in, online, with the setting on): a=drops; drops newer than settings.dropsSeen
+// that aren't in your library pop up - one = a big card, more = a gallery. Closing it marks them seen.
 const drops = { checked: false, busy: false };
 function maybeShowDrops() {
   if (drops.checked || drops.busy || !S || !revealed || !S.account || S.offlineMode || !S.manifestChecked || S.serverDown || needLogin()) return;
@@ -602,20 +648,23 @@ function maybeShowDrops() {
     if (!newer.length) return;
     const newest = Math.max(...newer.map(d => Number(d.at)));
     await loadStore();
-    if (!store.map) { setTimeout(() => { drops.checked = false; }, 60000); return; }
+    if (!store.map) { setTimeout(() => { drops.checked = false; }, 60000); return; } // (no store list: try again in a minute)
     const games = newer.map(d => sGame(d.appId)).filter(g => g && !storeInLib(g));
-    if (!games.length) { setS({ dropsSeen: newest }); return; }
+    if (!games.length) { setS({ dropsSeen: newest }); return; } // (all already yours)
     showDrops(games, newest);
   }).catch(() => { drops.checked = true; }).finally(() => { drops.busy = false; });
 }
+// the popup's own buttons for a game: View in store + Add to library / Buy / Wishlist
 function dropActs(g) {
   const view = el('button', { class: 'btn ghost', onclick: () => { closeModal('drops'); setTab('store'); openStorePage(g.id); } }, el('span', { text: 'View in store' }));
   const p = priceView(g);
   let main;
-  if (g.stage === 'soon') {
+  if (offForYou(g)) {
+    main = el('button', { class: 'btn', disabled: true }, el('span', { class: 'btn-ico', html: ICONS.lock }), el('span', { text: 'Unavailable' }));
+  } else if (g.stage === 'soon') {
     main = el('button', { class: `btn${g.wishlisted ? ' on' : ''}` }, el('span', { class: 'btn-ico', html: ICONS[g.wishlisted ? 'bookmarkCheck' : 'bookmark'] }), el('span', { text: g.wishlisted ? 'On your wishlist' : 'Wishlist' }));
     main.disabled = !!g.wishlisted;
-    main.addEventListener('click', async () => {
+    main.addEventListener('click', async () => { // (email + Ember DM; its store page can change that)
       main.disabled = true;
       const r = await attempt(() => hf.storeWishlist(g.id, true, g.wishlistNotify || 'both'));
       if (!r) { main.disabled = false; return; }

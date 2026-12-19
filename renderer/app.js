@@ -8,7 +8,7 @@ function el(tag, props = {}, ...kids) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'class') n.className = v;
     else if (k === 'text') n.textContent = v;
-    else if (k === 'html') n.innerHTML = v;
+    else if (k === 'html') n.innerHTML = v; // only ever our own icon strings
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
     else n.setAttribute(k, v === true ? '' : v);
   }
@@ -16,24 +16,29 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 
-let S = null;
-let sel = null;
-let visible = false;
-let libraryOpen = false;
-let trailer = null;
-let social = null;
-let voiceNow = null;
-let pageTrailer = false;
-let domReady = false;
-const keys = {};
+let S = null;              // latest snapshot from main
+let sel = null;            // selected app id
+let visible = false;       // main says when the window is really on screen (it can start hidden in the tray)
+let libraryOpen = false;   // the "all games" grid (console mode's home)
+let trailer = null;        // the open trailer player: { id, url, video } (music + cover video wait while it's up)
+let social = null;         // friends / unread / requests (from main)
+let voiceNow = null;       // current voice chat state
+let pageTrailer = false;   // a store page's trailer is playing (store.js) - the music waits like it does for the trailer modal
+let domReady = false;      // (store.js loads after this file: nothing renders before both are in)
+const keys = {};           // render memo keys
 
 const apps = () => S?.manifest?.apps || [];
 const cur = () => apps().find(a => a.id === sel) || null;
 
+// ── your library ─────────────────────────────────────────────────────────────
+// Community games are in the game list only when they're in your library (settings.community); official games
+// are all in it, and settings.library says which of them are yours. A game that's installed, running, downloading
+// or has a beta picked always shows too (an old install, a beta tester of a coming-soon game...).
 const libIds = () => (Array.isArray(S?.settings?.library) ? S.settings.library : []);
 const inLibrary = a => !!a && (a.community || libIds().includes(a.id) || !!S.installed[a.id] || !!S.installedBetas?.[a.id]
   || S.running.includes(a.id) || !!S.jobs[a.id] || !!S.jobs[a.id + BETA] || !!S.settings.betaChoice?.[a.id]);
 const libraryList = () => apps().filter(inLibrary);
+// sale prices (apps.json / community "sale": { price, until (unix s) }, only sent while it runs) - shared with store.js
 function priceView(g) {
   const full = Math.max(0, Number(g?.price) || 0);
   const s = g?.sale;
@@ -42,6 +47,7 @@ function priceView(g) {
   return { full, now, sale: !!on, off: on ? Math.round((1 - now / full) * 100) : 0, until: on ? Number(s.until) * 1000 : 0 };
 }
 const credits = n => `${Number(n).toLocaleString()} credit${Number(n) === 1 ? '' : 's'}`;
+// "2d 4h" / "5h 20m" / "12m" until a time
 function timeLeft(t) {
   const s = Math.max(0, Math.floor((t - Date.now()) / 1000));
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -51,14 +57,21 @@ const BUSY = ['downloading', 'paused', 'verifying', 'installing'];
 const isGame = a => a?.type === 'Game';
 const verb = a => (isGame(a) ? 'Play' : 'Launch');
 const isUrl = s => /^(https?:|data:|file:)/i.test(String(s || ''));
+// a game's description, or '' when it has none - null / undefined / not text / blank / the literal "null" the
+// server once sent all count as missing (shared with store.js; the places that show it print a muted "No description")
 function descOf(g) {
   const v = g?.description;
   if (typeof v !== 'string') return '';
   const t = v.trim();
   return /^(null|undefined)$/i.test(t) ? '' : t;
 }
+// coming soon: a price is never shown (store, library, hover cards...) - the release date is. A coming-soon game
+// that costs credits comes back from main as status 'buy'; everything here shows it as 'soon' instead.
 const effStatus = (a, st = S?.status?.[a?.id]) => (st === 'buy' && stageOf(a) === 'soon' ? 'soon' : st);
 
+// ── game betas ───────────────────────────────────────────────────────────────
+// A game can have betas. Pick one in the game's settings and Play splits in two: the release
+// (#play) and the beta (#play-beta). The beta has its own status / job under the key "<appId>#beta".
 const BETA = '#beta';
 const chosenBeta = a => {
   const id = a && S?.settings?.betaChoice?.[a.id];
@@ -69,6 +82,7 @@ const betaRunning = a => gameRunning(a) && (S.runningBeta || []).includes(a.id);
 const betaVia = b => (b.via === 'grant' ? 'invited' : b.via === 'code' ? 'code' : b.via === 'public' ? 'public' : b.via === 'admin' ? 'admin' : '');
 const betaVer = b => (b.version && String(b.version) !== '0' ? `v${b.version}` : '');
 
+// ── formatting ───────────────────────────────────────────────────────────────
 function fmtBytes(n) {
   if (!Number.isFinite(n) || n < 0) return '?';
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -94,6 +108,7 @@ function inkFor(hex) {
 }
 function setRangeFill(input) { input.style.setProperty('--p', `${((input.value - input.min) / (input.max - input.min)) * 100}%`); }
 
+// ── toasts ───────────────────────────────────────────────────────────────────
 function toast(msg, kind = 'info') {
   const t = el('div', { class: `toast ${kind}`, text: msg });
   $('#toasts').append(t);
@@ -104,10 +119,11 @@ async function attempt(fn) {
   try { return await fn(); } catch (e) { toast(e.message || String(e), 'err'); }
 }
 
+// ── modals ───────────────────────────────────────────────────────────────────
 function openModal(id, title, content, { dismiss = true, onclose = null } = {}) {
   closeModal(id, true);
   const back = el('div', { class: 'modal-back', 'data-id': id });
-  back._onclose = onclose;
+  back._onclose = onclose; // (however it closes: Esc, the backdrop, X, controller B, or the code)
   const head = el('div', { class: 'box-h' }, el('span', { text: title }),
     dismiss ? el('button', { class: 'm-x', html: ICONS.close, onclick: () => closeModal(id) }) : null);
   back.append(el('div', { class: 'modal' }, head, content));
@@ -119,7 +135,7 @@ function openModal(id, title, content, { dismiss = true, onclose = null } = {}) 
   return back;
 }
 function closeModal(id, instant) {
-  if (trailer && (!id || id === 'trailer')) stopTrailer();
+  if (trailer && (!id || id === 'trailer')) stopTrailer(); // (Esc, backdrop, X and controller B all end up here)
   document.querySelectorAll(id ? `.modal-back[data-id="${id}"]` : '.modal-back').forEach(b => {
     const done = b._onclose;
     b._onclose = null;
@@ -144,7 +160,9 @@ function confirmBox(title, text, okLabel = 'OK', danger = false) {
   });
 }
 
+// ── install window: pick where a game goes (first install only - updates stay put) ──
 async function installWithPicker(a) {
+  // games with their own setup .exe choose their own folder
   if (String(a.download?.type || '').toLowerCase() === 'installer') return attempt(() => hf.install(a.id));
   let root = S.settings.installRoot;
   const where = el('code', { class: 'iw-path' });
@@ -180,6 +198,7 @@ async function installWithPicker(a) {
   draw();
 }
 
+// ── menus ────────────────────────────────────────────────────────────────────
 function closeMenus() { document.querySelectorAll('.menu').forEach(m => { m.hidden = true; }); }
 function fillMenu(menu, items) {
   menu.replaceChildren(...items.map(it => {
@@ -195,12 +214,12 @@ document.addEventListener('mousedown', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) {
     e.preventDefault();
-    if (tab === 'store') return storeReload();
-    if (tab === 'profile') return profileReload();
+    if (tab === 'store') return storeReload(); // (the store tab: its own list, straight from the server)
+    if (tab === 'profile') return profileReload(); // (the profile you're looking at, fresh)
     if (tab === 'friends') { hf.social().then(s => { social = s; renderFriendsTab(); }).catch(() => {}); loadRequests(); return; }
     attempt(async () => {
       const s = await hf.refresh();
-      if (s.jsonBroken) return;
+      if (s.jsonBroken) return; // main already toasted where the typo is
       toast(s.offline ? `Couldn't reach ikelene.net (${s.manifestError || 'offline'})` : 'Library refreshed.', s.offline ? 'err' : 'ok');
     });
     return;
@@ -210,48 +229,66 @@ document.addEventListener('keydown', e => {
   if (open) { if (open.dataset.dismiss) closeModal(open.dataset.id); return; }
   if (document.querySelector('.menu:not([hidden])')) return closeMenus();
   if (libraryOpen) { libraryOpen = false; render(); return; }
-  if (tab === 'store') storeBack();
-  else if (tab === 'profile') profileBack();
+  if (tab === 'store') storeBack(); // a game page / category -> where you came from
+  else if (tab === 'profile') profileBack(); // a friend's profile -> the one you came from
 });
 
+// ── games: square buttons on the side + the "all games" grid ─────────────────
 const STATUS_TEXT = {
   install: 'not installed', update: 'update required!', repair: 'repair required!', ready: 'installed', running: 'running',
   downloading: 'downloading', paused: 'paused', verifying: 'verifying', installing: 'installing', unavailable: 'unavailable',
   external: 'opens in your browser', soon: 'coming soon', winonly: 'windows only',
 };
+// ── macOS: a game with no Mac build is "Windows only" ──
+// (main.js pickMacBuild sets a.winonly + status 'winonly'; a store feed entry can say so itself with platforms: ['win', 'mac'];
+// a coming-soon game never gets the tag - it has no build for anyone yet)
 const IS_MAC = hf.platform === 'darwin';
-const WINONLY_TITLE = "This game only comes for Windows - there's no Mac version yet. You can still add it to your library or wishlist it.";
+const IS_LINUX = hf.platform === 'linux';
+// (Linux: a Windows game runs through Wine, so "Windows only" there means no Linux build AND no Wine - main.js winOnlyNow; S.wine = what's installed)
+const WINONLY_TITLE = IS_LINUX ? "This game only comes for Windows. Install Wine (or umu-launcher) and it can be played here - you can still add it to your library or wishlist it."
+  : "This game only comes for Windows - there's no Mac version yet. You can still add it to your library or wishlist it.";
 function winOnly(g) {
+  if (IS_LINUX) {
+    if (!g || g.stage === 'soon') return false;
+    const x = apps().find(y => y.id === g.id);
+    if (x) return !!x.winonly;
+    return Array.isArray(g.platforms) && g.platforms.length ? !g.platforms.includes('linux') && !S?.wine : false;
+  }
   if (!IS_MAC || !g || g.stage === 'soon') return false;
   if (Array.isArray(g.platforms) && g.platforms.length) return !g.platforms.includes('mac');
   return !!apps().find(x => x.id === g.id)?.winonly;
 }
+// ── early access / coming soon: apps.json + community "stage" ('early' | 'soon') and "releaseDate" ('YYYY-MM-DD') ──
+// (main.js statusOf says 'soon' for the release of a coming-soon game that has no download; an installed one plays as usual)
 const stageOf = a => (a?.stage === 'early' || a?.stage === 'soon' ? a.stage : '');
+// the date as a LOCAL calendar day - new Date('2026-12-01') is UTC midnight and shows as Nov 30 west of Greenwich
 function releaseDay(a) {
   if (stageOf(a) !== 'soon') return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(a.releaseDate || ''));
   if (!m) return null;
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? d : null;
+  return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? d : null; // (2026-02-31 = no date)
 }
 const fmtRelease = (d, withYear = true) => d.toLocaleDateString('en-US', withYear ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' });
 function daysToRelease(d) {
   const t = new Date();
   t.setHours(0, 0, 0, 0);
-  return Math.round((d - t) / 86400000);
+  return Math.round((d - t) / 86400000); // (round: a daylight-saving change makes a day 23 / 25 hours)
 }
+// "today" / "tomorrow" / "in 5 days" - only while the date is at most 14 days away
 function releaseIn(a) {
   const d = releaseDay(a);
   const n = d ? daysToRelease(d) : -1;
   return n < 0 || n > 14 ? '' : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
 }
 const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
+// what to print for a game's stage: { kind, text, title, icon } - short = no year unless it's another year (corner tags, the Play button)
 function stageInfo(a, short = false) {
   const kind = stageOf(a);
   if (!kind) return null;
   if (kind === 'early') return { kind, text: 'early access', title: "This game is in early access - it's still being made and things may change.", icon: 'sparkles' };
   const d = releaseDay(a);
-  const dated = d && daysToRelease(d) >= 0;
+  const dated = d && daysToRelease(d) >= 0; // (a date that has passed is just "coming soon" until the developer flips the stage)
   const year = !short || (dated && d.getFullYear() !== new Date().getFullYear());
   return { kind, text: dated ? `coming ${fmtRelease(d, year)}` : 'coming soon', title: `This game isn't out yet.${dated ? ` Planned for ${fmtRelease(d)}.` : ''}`, icon: 'calendar' };
 }
@@ -262,6 +299,7 @@ function iconEl(a, cls) {
   img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
   return img;
 }
+// pinned (favourite) games: always first, in the order you pinned them
 const pinnedIds = () => (Array.isArray(S?.settings?.pinned) ? S.settings.pinned : []);
 const isPinned = id => pinnedIds().includes(id);
 function togglePin(id) {
@@ -277,6 +315,7 @@ function pinBtn(a) {
     onclick: e => { e.stopPropagation(); togglePin(a.id); },
   });
 }
+// pinned first (in pin order), then most recently played, then the rest in apps.json order
 function sortGames(list) {
   const pins = pinnedIds();
   const last = a => S.installed[a.id]?.lastPlayed || 0;
@@ -285,6 +324,7 @@ function sortGames(list) {
     .sort((x, y) => (last(y[0]) - last(x[0])) || (x[1] - y[1])).map(x => x[0]);
   return [...pinned, ...rest];
 }
+// Ikelene's games, then community games (console mode's games grid) - only what's in your library
 function librarySections() {
   const all = libraryList();
   return [
@@ -294,6 +334,9 @@ function librarySections() {
 }
 const busyPct = id => (['verifying', 'installing'].includes(S.status[id]) ? 100 : pct(S.jobs[id]));
 
+// ── the library list (left): search, pinned, recently played, then A-Z ──────
+// A row = icon, name (+ early access / coming soon tag, the beta flask, a sale tag), a status line, and a play button
+// on hover that does exactly what the big Play button does (double-click too). Right-click = the game menu.
 let libQuery = '';
 const RECENT_MAX = 5;
 const lastPlayedOf = a => Math.max(S.installed[a.id]?.lastPlayed || 0, S.installedBetas?.[a.id]?.lastPlayed || 0);
@@ -312,11 +355,14 @@ function libraryGroups() {
     { key: 'az', title: pinned.length || recent.length ? 'all games' : 'games', list: rest.filter(a => !recent.includes(a)).sort(byName) },
   ].filter(g => g.list.length);
 }
+// the library in list order (LB / RB walk it)
 const libraryOrder = () => libraryGroups().flatMap(g => g.list);
+// which download (the release or the chosen beta) a row's progress bar follows
 function rowJobKey(a) {
   if (BUSY.includes(S.status[a.id])) return a.id;
   return chosenBeta(a) && BUSY.includes(S.status[a.id + BETA]) ? a.id + BETA : null;
 }
+// [status line, class]
 function rowStatus(a) {
   if (gameRunning(a)) return [betaRunning(a) ? `playing ${chosenBeta(a)?.name || 'the beta'}` : isGame(a) ? 'playing now' : 'open now', 'run'];
   const jk = rowJobKey(a);
@@ -338,13 +384,14 @@ function rowStatus(a) {
     default: return ['unavailable', ''];
   }
 }
+// the hover play button: [title, icon] - or null when there's nothing to press (running, unpacking, not out yet...)
 function rowAction(a) {
   const st = effStatus(a);
   if (!['ready', 'install', 'update', 'repair', 'paused', 'downloading', 'buy', 'external'].includes(st)) return null;
   const [label, icon] = labelFor(a, st, S.jobs[a.id]);
   return st === 'ready' ? [label, 'trailer'] : st === 'downloading' ? ['Pause', 'pause'] : st === 'buy' ? [`Buy · ${credits(priceView(a).now)}`, 'tag'] : [label, icon];
 }
-let rowsSeen = new Set();
+let rowsSeen = new Set(); // rows already on screen slide in only the first time
 function libRow(a, i) {
   const [text, cls] = rowStatus(a);
   const jk = rowJobKey(a);
@@ -383,6 +430,7 @@ function renderLibList() {
     box.replaceChildren(...nodes);
     rowsSeen = new Set([...rowsSeen, ...groups.flatMap(g => g.list.map(a => a.id))]);
   }
+  // progress changes every tick - update the bars + status lines in place
   for (const r of box.querySelectorAll('.lib-row.busy')) {
     const a = apps().find(x => x.id === r.dataset.id);
     const jk = a && rowJobKey(a);
@@ -398,7 +446,7 @@ function renderLibList() {
 $('#lib-q').addEventListener('input', e => { libQuery = e.target.value; renderLibList(); });
 $('#lib-q').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !e.target.value) return;
-  e.stopPropagation();
+  e.stopPropagation(); // (only clear the search)
   e.target.value = libQuery = '';
   renderLibList();
 });
@@ -453,6 +501,7 @@ function renderLibraryView() {
     c.querySelector('.lc-st').textContent = `${a.type.toLowerCase()} · ${st === 'downloading' ? `${S.installed[id] ? 'updating' : 'downloading'} ${p}%` : STATUS_TEXT[st]}`;
   }
 }
+// the corner tag on a library card (all games grid + console mode's home)
 function stageTag(a) {
   const short = stageInfo(a, true);
   return short ? el('span', { class: `lc-stage ${short.kind}`, title: stageInfo(a).title, text: short.text }) : null;
@@ -465,10 +514,11 @@ function selectApp(id) {
   closeMenus();
   hf.setSettings({ lastApp: id }).catch(() => {});
   render();
-  loadShots(id);
+  loadShots(id); // pick up screenshots added/removed outside the launcher
 }
 function reduceMotion() { return document.documentElement.classList.contains('no-anim') || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; }
 $('#btn-library').innerHTML = ICONS.grid;
+// All games (console mode only): a grid of your games over the cover
 $('#btn-library').addEventListener('click', () => {
   closeMenus();
   if (tab !== 'library') setTab('library');
@@ -478,8 +528,14 @@ $('#btn-library').addEventListener('click', () => {
 $('#btn-browse').replaceChildren(el('span', { class: 'btn-ico', html: ICONS.store }), el('span', { text: 'Browse the store' }));
 $('#btn-browse').addEventListener('click', () => { libraryOpen = false; setTab('store'); });
 
+// ── STORE / LIBRARY / FRIENDS / you tabs (top bar) ───────────────────────────
+// The last one is remembered (localStorage hf-tab); nothing saved = Library. An empty library always opens on the
+// Store. Offline Mode has no store, friends or profile (those tabs hide). Clicking Store while you're in it goes back
+// to the store's home; clicking your name while you're on it goes back to your own profile.
+// FRIENDS (friends-tab.js) = your Nookara friends, with how many are online in a chip; the last tab is you: your
+// square picture + name, opening your Nookara profile Steam-style (profile-tab.js).
 const TABS = ['store', 'library', 'friends', 'profile'];
-const VELORA_TABS = ['store', 'friends', 'profile'];
+const VELORA_TABS = ['store', 'friends', 'profile']; // (need Nookara: not in Offline Mode / signed out)
 let tab = (() => { try { return localStorage.getItem('hf-tab') || ''; } catch { return ''; } })();
 if (!TABS.includes(tab)) tab = '';
 let tabBooted = false, tabShown = '';
@@ -496,19 +552,20 @@ function setTab(t) {
   if (t === tab) return;
   tab = t;
   tabBooted = true;
-  try { localStorage.setItem('hf-tab', t); } catch {  }
+  try { localStorage.setItem('hf-tab', t); } catch { /* fine */ }
   closeMenus();
   hideNow();
   render();
 }
+// the next tab along (controller LT / RT / left stick click)
 function switchTab() {
   const list = TABS.filter(tabUsable);
   setTab(list[(list.indexOf(tab) + 1) % list.length] || 'library');
 }
 function renderTabs() {
-  if (!tabBooted && ((S.manifestChecked && S.account) || S.offlineMode)) {
+  if (!tabBooted && ((S.manifestChecked && S.account) || S.offlineMode)) { // (signed out: decided after the sign-in gate)
     tabBooted = true;
-    if (!S.offlineMode && !libraryList().length) tab = 'store';
+    if (!S.offlineMode && !libraryList().length) tab = 'store'; // nothing to play yet: start shopping
   }
   if (!tab || !tabUsable(tab)) tab = 'library';
   $('#lib-view').hidden = tab !== 'library';
@@ -520,11 +577,12 @@ function renderTabs() {
     b.classList.toggle('on', b.dataset.tab === tab);
     if (b.dataset.tab === 'friends' || b.dataset.tab === 'profile') b.hidden = !tabUsable(b.dataset.tab);
   });
-  renderMeTab();
-  renderFriendsChip();
+  renderMeTab();       // (profile-tab.js: your picture + name)
+  renderFriendsChip(); // (friends-tab.js: how many are online)
   if (tab !== tabShown) {
     const first = !tabShown;
     tabShown = tab;
+    // the cover video only plays while you can see it
     document.querySelectorAll('#bg video').forEach(v => (tab === 'library' && visible && !trailer ? v.play().catch(() => {}) : v.pause()));
     if (!first && !reduceMotion()) {
       const view = { store: $('#store'), friends: $('#friends-view'), profile: $('#profile-view') }[tab] || $('#lib-view');
@@ -535,6 +593,7 @@ function renderTabs() {
   }
   placeTabInk();
 }
+// the accent line under the current tab slides between them (and follows the window: narrow windows tighten the tabs)
 addEventListener('resize', () => placeTabInk());
 function placeTabInk() {
   const on = document.querySelector('.mtab.on'), ink = $('#mtab-ink');
@@ -543,17 +602,21 @@ function placeTabInk() {
   ink.style.transform = `translateX(${on.offsetLeft}px)`;
   ink.classList.add('on');
 }
+// a game from outside (a notification, a hyperfocus:// link, a redeemed beta): in your library -> Library,
+// otherwise its store page
 function openGame(id) {
   const a = apps().find(x => x.id === id);
   if (a && inLibrary(a)) { setTab('library'); selectApp(id); }
   else if (!S?.offlineMode) { setTab('store'); openStorePage(id); }
 }
 
+// ── signed out: the sign-in gate (nothing else of the launcher shows) ────────
+// Offline Mode doesn't need it (no server = no Nookara); the "can't reach the server" gate comes first.
 const needLogin = () => !!S && !!S.manifestChecked && !S.serverDown && !S.offlineMode && !S.account;
 let gateKey = '';
 function renderLoginGate() {
   const on = needLogin();
-  $('#login-gate').hidden = !on || !revealed;
+  $('#login-gate').hidden = !on || !revealed; // (waits for the opening fox, like the offline gate)
   document.body.classList.toggle('need-login', on);
   if (!on) { gateKey = ''; return; }
   const key = String(loginBusy);
@@ -576,6 +639,8 @@ $('#lg-close').innerHTML = ICONS.close;
 $('#lg-min').addEventListener('click', () => hf.win.minimize());
 $('#lg-close').addEventListener('click', () => $('#btn-close').click());
 
+// ── account (top-right): Messages / Friends / Voice Chat live in its menu ────
+// Nookara accent colors are user-set: only ever use a plain hex color
 const safeColor = c => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '');
 function avatarEl(acc) {
   const letter = () => el('span', { class: 'avatar', text: (acc.username || '?')[0].toUpperCase(), style: `background:${safeColor(acc.color) || 'var(--palegreen)'}` });
@@ -586,6 +651,8 @@ function avatarEl(acc) {
 }
 const unreadCount = () => S?.social?.unread || social?.unread || 0;
 const requestCount = () => social?.requests || 0;
+// Nookara accent colour: the launcher's own highlights follow your Nookara account (the game's
+// colour still paints its Play button). Remembered so the next start is in the right colour.
 const VL_DEFAULT = '#9d8ad1';
 function applyVeloraAccent(color) {
   const hex = /^#[0-9a-f]{6}$/i.test(String(color || '')) && !/^#f{6}$/i.test(color) ? color : VL_DEFAULT;
@@ -595,7 +662,7 @@ function applyVeloraAccent(color) {
   root.setProperty('--vl-dim', `rgba(${r}, ${g}, ${b}, .14)`);
   root.setProperty('--vl-glow', `rgba(${r}, ${g}, ${b}, .35)`);
   root.setProperty('--vl-ink', (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#16141c' : '#ffffff');
-  try { localStorage.setItem('hf-vl-accent', hex); } catch {  }
+  try { localStorage.setItem('hf-vl-accent', hex); } catch { /* fine */ }
 }
 try { applyVeloraAccent(localStorage.getItem('hf-vl-accent')); } catch { applyVeloraAccent(null); }
 
@@ -608,6 +675,7 @@ function renderAccount() {
   keys.acc = key;
   const btn = $('#account');
   if (acc) {
+    // (replaceChildren prints a literal "null" for empty slots - filter them out)
     btn.replaceChildren(...[avatarEl(acc), el('span', { class: 'uname', text: acc.username, style: safeColor(acc.color) ? `color:${safeColor(acc.color)}` : null }),
       n ? el('span', { class: 'count', text: n > 99 ? '99+' : String(n) }) : null].filter(Boolean));
     btn.title = n ? `${acc.username} · ${unreadCount()} unread, ${requestCount()} friend requests` : `Logged in to Nookara as ${acc.username}`;
@@ -639,6 +707,7 @@ $('#account').addEventListener('click', () => {
 hf.on('social', s => { social = s; if (S) { renderAccount(); renderFriends(cur()); if (domReady) { renderFriendsTab(); renderProfileTab(); } } });
 hf.social().then(s => { social = s; if (S) { renderAccount(); if (domReady) { renderFriendsTab(); renderProfileTab(); } } }).catch(() => {});
 
+// green mic in the top bar while you're in a voice room (the call runs in its own window)
 function renderVoiceBtn() {
   const inRoom = voiceNow?.status === 'connected' && !!voiceNow.room;
   $('#btn-voice').hidden = !inRoom;
@@ -653,6 +722,7 @@ let loginBusy = false;
 async function startLogin() {
   if (loginBusy) return;
   loginBusy = true;
+  // the sign-in gate shows the waiting state itself; signing in again from the account menu gets the window
   if (needLogin()) renderLoginGate();
   else openModal('login', 'log in with Nookara', el('div', { class: 'dialog' },
     el('p', { text: "Nookara just opened in your browser - log in there and approve Hyperfocus. This window updates by itself once you're done :3" }),
@@ -690,8 +760,15 @@ function nudgeRelogin() {
   }
 }
 
-const shots = {};
-const thumbs = new Map();
+// ══ the game view (Library tab, right of the list) ══════════════════════════════════════════════
+// Steam-library style (1.3.33-beta.2): a hero banner (cover picture / video, logo bottom-left with the stage badge
+// + "Watch trailer"), then the play bar (Play + inline stats + small buttons; it sticks to the top while you
+// scroll), a cloud-save tag over Play, slim lines under the bar (beta / controller), then a notice board (the game's news posts) next
+// to a side column (achievements, friends playing it, screenshots, links, about). Everything scrolls in #gv.
+
+// ── screenshots (F11 in-game; a box in the side column) ──────────────────────
+const shots = {};          // appId -> [{ file, name, time, url }], newest first
+const thumbs = new Map();  // file -> Promise<data url>
 async function loadShots(id) {
   if (!id) return;
   try { shots[id] = await hf.shotsList(id); } catch { shots[id] = shots[id] || []; }
@@ -702,14 +779,18 @@ function thumbFor(file) {
   if (!thumbs.has(file)) thumbs.set(file, hf.shotThumb(file).catch(() => null));
   return thumbs.get(file);
 }
+// ── achievements (this game's, unlocked ones from Nookara) ────────────────────
 const achList = a => Object.entries(a?.achievements && typeof a.achievements === 'object' && !Array.isArray(a.achievements) ? a.achievements : {})
   .filter(([id, d]) => d && typeof d === 'object').map(([id, d]) => ({ id, ...d }));
-const achStats = {};
+// the achievements box in the side column: progress, your latest unlocks, what's still locked, and the full
+// list (with when you got them + how many of the game's players have each one) behind "Show all"
+const achStats = {}; // appId -> { at, data }
 let achKey = '';
-let achAll = false;
+let achAll = false; // the full list is open (localStorage hf-ach-all)
 try { achAll = localStorage.getItem('hf-ach-all') === '1'; } catch {}
 function loadAchStats(a, sig) {
   const hit = achStats[a.id];
+  // your unlocks for this game changed (you just got one): the % changed too - fetch again now
   if (hit && !hit.loading && sig !== undefined && hit.sig !== undefined && hit.sig !== sig) hit.at = 0;
   if (hit) hit.sig = sig;
   if (hit && (hit.loading || Date.now() - hit.at < 120000)) return;
@@ -718,10 +799,11 @@ function loadAchStats(a, sig) {
     .finally(() => { const c = cur(); if (c && c.id === a.id) { achKey = ''; drawAchWidget(c); } });
 }
 const fmtDay = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+// the badge in the hero, under the logo (early access / coming Dec 1)
 let stageKey = '';
 function renderStageBadge(a) {
   const box = $('#stage-badge');
-  const info = a ? stageInfo(a) || (winOnly(a) ? { kind: 'win', text: 'windows only', title: WINONLY_TITLE, icon: 'windows' } : null) : null;
+  const info = a ? stageInfo(a) || (winOnly(a) ? { kind: 'win', text: 'windows only', title: WINONLY_TITLE, icon: 'windows' } : null) : null; // (macOS: the "Windows only" tag when there's no stage badge)
   if (!info) { box.hidden = true; stageKey = ''; return; }
   const key = JSON.stringify([a.id, info.text]);
   if (key !== stageKey) {
@@ -732,6 +814,7 @@ function renderStageBadge(a) {
   }
   box.hidden = false;
 }
+// an achievement's picture (or the trophy / a "?" for a hidden one you haven't earned)
 function achIcon(x, masked, cls = 'aw-i') {
   const none = () => el('span', { class: `${cls} none`, html: masked ? '' : ICONS.trophy, text: masked ? '?' : null });
   if (masked || !x.icon) return none();
@@ -740,7 +823,7 @@ function achIcon(x, masked, cls = 'aw-i') {
   return img;
 }
 function drawAchWidget(a) {
-  renderStageBadge(a);
+  renderStageBadge(a); // (drawAchWidget runs on every render, so the hero's badge + trailer button ride along)
   renderTrailerBtn(a);
   const box = $('#ach-widget');
   const list = a ? achList(a) : [];
@@ -753,27 +836,31 @@ function drawAchWidget(a) {
   const key = JSON.stringify([a.id, achAll, list.map(x => [x.id, x.name, x.icon, x.hidden, x.rarity, x.description]), list.map(x => have[x.id] || 0), st]);
   if (key !== achKey) {
     achKey = key;
-    const perfect = got === list.length;
+    const perfect = got === list.length; // every achievement unlocked
     const pctGot = Math.round(got / list.length * 100);
     box.classList.toggle('perfect', perfect);
-    const order = new Map(list.map((x, i) => [x.id, i]));
+    const order = new Map(list.map((x, i) => [x.id, i])); // their order in apps.json / the community site
     list.sort((x, y) => {
+      // hidden ones you haven't earned always last; then most-unlocked (by players) first; ties keep the JSON order
       const hx = x.hidden && !have[x.id] ? 1 : 0, hy = y.hidden && !have[y.id] ? 1 : 0;
       return hx - hy || (st?.achievements?.[y.id]?.percent || 0) - (st?.achievements?.[x.id]?.percent || 0)
         || order.get(x.id) - order.get(y.id);
     });
     const head = el('div', { class: 'box-h gv-bh' }, el('span', { class: 'bh-ico', html: ICONS.trophy }), el('span', { class: 'grow', text: 'achievements' }),
       el('span', { class: 'gv-bn', text: `${got} / ${list.length}` }));
+    // progress: "You've unlocked 3 of 10 (30%)" + a bar - or the gold Perfect Game line
     const sum = perfect
       ? el('div', { class: 'aw-sum perfect', title: 'You unlocked every achievement in this game!' }, el('span', { class: 'aw-pg', html: ICONS.trophy }), el('b', { text: 'Perfect Game' }))
       : el('div', { class: 'aw-sum' }, el('span', { class: 'aw-st', text: got ? `You've unlocked ${got} of ${list.length} (${pctGot}%)` : `0 of ${list.length} unlocked` }),
         el('i', { class: 'aw-bar' }, el('i', { style: `width:${pctGot}%` })));
+    // your latest unlocks
     const recent = list.filter(x => have[x.id]).sort((x, y) => have[y.id] - have[x.id]).slice(0, 3);
     const recentBox = recent.length
       ? el('div', { class: 'aw-recent' }, el('div', { class: 'aw-sub', text: 'recently unlocked' }), ...recent.map(x => el('div', { class: `aw-rrow${x.rarity === 'rare' ? ' rare' : ''}` },
         achIcon(x, false), el('div', { class: 'aw-txt' }, el('b', { text: x.name || x.id }),
           el('span', { class: 'aw-when', text: `unlocked ${agoText(have[x.id])}`, title: new Date(have[x.id]).toLocaleString() })))))
       : el('div', { class: 'aw-none', text: "Nothing unlocked yet - the ones you earn show up here." });
+    // still locked: a strip of their pictures
     const locked = list.filter(x => !have[x.id]);
     const LOCK_MAX = 7;
     const lockedBox = locked.length && !perfect ? el('div', { class: 'aw-locked' }, el('div', { class: 'aw-sub', text: `locked · ${locked.length}` }),
@@ -782,6 +869,7 @@ function drawAchWidget(a) {
         const t = el('span', { class: 'aw-lt', title: masked ? 'Hidden achievement' : [x.name || x.id, x.description].filter(Boolean).join('\n') }, achIcon(x, masked, 'aw-li'));
         return t;
       }), locked.length > LOCK_MAX ? el('span', { class: 'aw-lt more', text: `+${locked.length - LOCK_MAX}` }) : null)) : null;
+    // the full list (when you got each one + % of players)
     const rows = achAll ? el('div', { class: 'aw-list' }, ...list.map(x => {
       const on = !!have[x.id];
       const masked = x.hidden && !on;
@@ -796,6 +884,7 @@ function drawAchWidget(a) {
           el('span', { class: 'aw-m' },
             on ? el('span', { class: 'aw-when', text: `unlocked ${fmtDay(have[x.id])}`, title: new Date(have[x.id]).toLocaleString() }) : el('span', { text: 'locked' }),
             rare ? el('span', { class: 'aw-rare', text: 'rare' }) : null),
+          // how many of the game's players have it, as a bar
           pctText ? el('span', { class: 'aw-pct', title: `${st.achievements?.[x.id]?.count || 0} of ${st.players} player${st.players === 1 ? '' : 's'} who launched it` },
             el('i', { class: 'aw-pbar' }, el('i', { style: `width:${Math.min(100, Math.max(0, pctOf))}%` })),
             el('span', { text: pctText })) : null));
@@ -810,6 +899,7 @@ function drawAchWidget(a) {
   }
   box.hidden = false;
 }
+// the play bar's "achievements 3 / 10" + a little bar
 function renderAchStat(list, got) {
   const box = $('#st-ach');
   box.hidden = !list.length;
@@ -821,6 +911,11 @@ function renderAchStat(list, got) {
   fitStats();
 }
 
+// ── game trailer ─────────────────────────────────────────────────────────────
+// apps.json / the community site: "trailer" (an https .mp4) + "trailerPoster" (an https .jpg). A "Watch trailer"
+// button sits in the hero next to the stage badge and opens a player over the window. While it's open the music
+// fades out and the cover video pauses; closing (Esc, the backdrop, X, controller B) unloads the video and brings
+// both back. Offline Mode has no videos, so no button there either.
 const httpsUrl = s => (/^https:\/\//i.test(String(s || '').trim()) ? String(s).trim() : '');
 const trailerOf = a => (a && S && !S.offlineMode ? httpsUrl(a.trailer) : '');
 $('#trailer-btn').replaceChildren(el('span', { class: 'tb-ico', html: ICONS.trailer }), el('span', { text: 'Watch trailer' }));
@@ -835,31 +930,36 @@ function openTrailer(a) {
   video.src = url;
   const err = el('div', { class: 'tr-err', hidden: true, text: "Couldn't play this trailer." });
   video.addEventListener('error', () => { err.hidden = false; });
+  // a controller's A press is a synthetic click, which the player's own controls ignore: play / pause for it
   video.addEventListener('click', e => { if (!e.isTrusted) (video.paused ? video.play().catch(() => {}) : video.pause()); });
   const back = openModal('trailer', `${a.name || a.id} · trailer`, el('div', { class: 'tr-wrap' }, video, err));
   back.classList.add('trailer-back');
   trailer = { id: a.id, url, video };
   document.querySelectorAll('#bg video').forEach(v => v.pause());
-  syncMusic();
+  syncMusic(); // (shouldPlay() is false while the trailer is up, so the music fades out)
   video.play().catch(() => {});
 }
+// the trailer is going away (closeModal calls this): unload the video, bring the cover video + music back
 function stopTrailer() {
   const t = trailer;
   if (!t) return;
   trailer = null;
-  try { t.video.pause(); t.video.removeAttribute('src'); t.video.removeAttribute('poster'); t.video.load(); } catch {  }
+  try { t.video.pause(); t.video.removeAttribute('src'); t.video.removeAttribute('poster'); t.video.load(); } catch { /* it's going away anyway */ }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (visible) document.querySelectorAll('#bg video').forEach(v => v.play().catch(() => {}));
   syncMusic();
 }
+// Space plays / pauses while the player is up (a focused video does it itself)
 document.addEventListener('keydown', e => {
   if (!trailer || e.code !== 'Space' || e.target === trailer.video) return;
-  e.preventDefault();
+  e.preventDefault(); // (not "press" the focused close button)
   if (e.repeat) return;
   if (trailer.video.paused) trailer.video.play().catch(() => {}); else trailer.video.pause();
 });
 document.addEventListener('keyup', e => { if (trailer && e.code === 'Space' && e.target !== trailer.video) e.preventDefault(); });
 
+// the screenshots box: your newest few (click = the viewer, which flips through all of them) + the folder.
+// Not installed and none taken = no box; installed with none = a hint about the screenshot key.
 const SHOTS_MAX = 5;
 let shotsKey = '';
 function drawShots(a) {
@@ -947,6 +1047,7 @@ async function openShot(file) {
 hf.on('shots', d => { if (d?.id) loadShots(d.id); });
 hf.on('openShot', f => { if (f) openShot(String(f)); });
 
+// ── cover (background + logo) ───────────────────────────────────────────────
 function mediaMode(a) {
   if (!a?.video || S.settings.videoBackgrounds === false) return 'image';
   return S.settings.mediaMode?.[a.id] || 'video';
@@ -963,7 +1064,7 @@ function setBackground(a) {
   if (!src) { bg.classList.add('default'); drop(); return; }
   const node = mode === 'video' ? el('video', { src, autoplay: true, loop: true, playsinline: true }) : el('img', { src, alt: '' });
   if (mode === 'video') node.muted = true;
-  if (trailer || tab === 'store') node.autoplay = false;
+  if (trailer || tab === 'store') node.autoplay = false; // (stopTrailer / the Library tab start the cover video again)
   node.addEventListener(mode === 'video' ? 'loadeddata' : 'load', () => {
     bg.classList.remove('default');
     requestAnimationFrame(() => node.classList.add('show'));
@@ -981,12 +1082,17 @@ $('#media-toggle').addEventListener('click', e => {
   renderVisuals(true);
 });
 
+
+// ── links: the small Links button in the play bar (a drop-down) + the links box in the side column ───
+// each service's own colour (lightened where the real one is too dark to read on a dark panel - fluxer's
+// #4641d9, x/github's black)
 const SOCIAL_COLORS = {
   website: '#89b4fa', web: '#89b4fa', discord: '#5865f2', reddit: '#ff4500', youtube: '#ff0033', x: '#e7e7ea', twitter: '#e7e7ea', github: '#e7e7ea',
   tiktok: '#25f4ee', instagram: '#e1306c', twitch: '#9146ff', bluesky: '#1185fe', fluxer: '#6d68ff', velora: '#f5c2e7',
   kofi: '#ff5e5b', mail: '#a6e3a1', link: '#b09bcb',
 };
 const linksOf = a => (Array.isArray(a?.links) ? a.links : []).filter(l => l && l.url);
+// a link's icon: its own picture, or the service's (coloured) icon
 function linkIco(l) {
   const type = String(l.type || 'link').toLowerCase();
   if (l.icon) return el('span', { class: 'sl-ico' }, el('img', { src: l.icon, alt: '' }));
@@ -1007,9 +1113,10 @@ function renderSocials(a) {
     el('div', { class: 'gv-links' }, ...links.map(l => el('button', { class: 'sp-link', title: l.url, onclick: () => hf.openUrl(l.url) },
       linkIco(l), el('span', { class: 'grow', text: linkName(l) }), el('span', { class: 'sl-ext', html: ICONS.external })))));
 }
+// a menu that drops down from a button in the play bar (fixed, so the scrolling view can't clip it)
 function dropMenu(menu, btn) {
   menu.hidden = false;
-  const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1; // (console mode zooms the page)
   const r = btn.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
   const vw = innerWidth / z, vh = innerHeight / z;
   menu.style.left = `${Math.max(8, Math.min(vw - w - 8, r.right / z - w))}px`;
@@ -1029,12 +1136,18 @@ $('#gv-store').innerHTML = ICONS.store;
 $('#gv-store').addEventListener('click', () => { const a = cur(); if (a && !S.offlineMode) { setTab('store'); openStorePage(a.id); } });
 $('#gv-settings').innerHTML = ICONS.gear;
 $('#gv-settings').addEventListener('click', () => { const a = cur(); if (a) openGameSettings(a); });
+// the play bar's menus would float away from their buttons while the view scrolls - close them (and the hover card)
 $('#gv').addEventListener('scroll', () => {
   syncBarStuck();
   if (!$('#play-menu').hidden || !$('#links-menu').hidden) closeMenus();
   if (hoverFor) hideNow();
 }, { passive: true });
 
+// ── the notice board: the game's posts ───────────────────────────────────────
+// apps.json / the community site's "news" = { "<tab>": [{ title, date, url?, image?, body? }] } (newest first in each
+// tab; body = markdown, at most 4000 characters, drawn by mdBlocks). Every entry is a post card; the tab names are filter chips ("All" mixes them, newest first). Dates are what the
+// developer typed ("09/25", "2026-09-25", "Sep 25"...) - one without a date keeps its place in its tab.
+// (The slideshow banners are store art now: they're only on the store page.)
 let boardTab = '';
 let boardKey = '', boardFor = '';
 function postTime(s) {
@@ -1042,13 +1155,13 @@ function postTime(s) {
   if (!s) return null;
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
-  m = /^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?$/.exec(s);
+  m = /^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?$/.exec(s); // MM/DD(/YY) - the editors' format
   if (m) {
     const now = new Date();
     let y = m[3] ? Number(m[3]) : null;
     if (y !== null && y < 100) y += 2000;
     const d = new Date(y ?? now.getFullYear(), Number(m[1]) - 1, Number(m[2]));
-    if (y === null && d - now > 31 * 86400000) d.setFullYear(d.getFullYear() - 1);
+    if (y === null && d - now > 31 * 86400000) d.setFullYear(d.getFullYear() - 1); // "12/20" in January = last December
     return Number.isNaN(d.getTime()) ? null : d.getTime();
   }
   const t = Date.parse(s);
@@ -1062,6 +1175,7 @@ function boardPosts(a) {
     const items = news[tab].filter(x => x && typeof x.title === 'string' && x.title.trim());
     const times = items.map(x => postTime(x.date));
     items.forEach((x, i) => {
+      // no date: sort it as if it had its neighbour's (the one above it, else the one below)
       let t = times[i];
       if (t === null) t = times.slice(0, i).reverse().find(v => v !== null) ?? times.slice(i + 1).find(v => v !== null) ?? null;
       posts.push({ key: `${ti}:${i}`, tab, ti, i, title: x.title.trim(), date: String(x.date || '').trim(), url: httpsUrl(x.url) || (/^http:\/\//i.test(String(x.url || '')) ? String(x.url).trim() : ''),
@@ -1072,6 +1186,9 @@ function boardPosts(a) {
   return { tabs, posts };
 }
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+// A post card: the picture on the left (cover-cropped 16:9, lazy; a broken one = the star pattern; click = the post's
+// link, else the picture viewer), then tab + date, the title (the link, if it has one), the body (markdown, clamped
+// with "Read more" when it's long) and the link's site.
 function postCard(p, n, a) {
   const open = p.url ? () => hf.openUrl(p.url) : null;
   let art = null;
@@ -1102,11 +1219,12 @@ function postCard(p, n, a) {
     more.addEventListener('click', () => {
       const shut = !body.classList.toggle('clamp');
       more.textContent = shut ? 'Show less' : 'Read more';
-      if (!shut) card.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
+      if (!shut) card.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' }); // (closing a long one: don't leave you below it)
     });
   }
   return card;
 }
+// a post's picture, big (the screenshot viewer's look; the picture is on the web, so "open" = your browser)
 function openPicture(src, title) {
   const img = el('img', { class: 'sv-img', alt: '', src });
   img.addEventListener('error', () => img.replaceWith(el('span', { class: 'art-none' })), { once: true });
@@ -1116,6 +1234,10 @@ function openPicture(src, title) {
       el('button', { class: 'btn ghost', onclick: () => hf.openUrl(src) }, el('span', { html: ICONS.external }), el('span', { text: 'open in browser' })))));
 }
 
+// ── post markdown ────────────────────────────────────────────────────────────
+// A small whitelist, built straight into DOM nodes - the post's text only ever goes in as text (el() + text nodes),
+// never as HTML: # headings, **bold** / __bold__, *italic* / _italic_, `code`, ``` code blocks ```, [text](https://...)
+// and bare http(s) links (they open in your browser through hf.openUrl), - / * / 1. lists, --- rules, line breaks.
 const MD_INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)|\*\*(?=\S)([^\n]*?\S)\*\*|__(?=\S)([^\n]*?\S)__|\*(?=[^\s*])([^\n*]*?[^\s*])\*|(?<!\w)_(?=[^\s_])([^\n_]*?[^\s_])_(?!\w)|(https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/;
 function mdLink(kids, url) {
   return el('a', { class: 'md-a', href: url, title: url, onclick: e => { e.preventDefault(); e.stopPropagation(); hf.openUrl(url); } }, kids);
@@ -1145,7 +1267,7 @@ function mdBlocks(src) {
   const flush = () => { flushPara(); flushList(); };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*```/.test(line)) {
+    if (/^\s*```/.test(line)) { // a code block, up to the closing fence (or the end)
       flush();
       const code = [];
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
@@ -1169,7 +1291,7 @@ function mdBlocks(src) {
       list.node.append(list.last);
       continue;
     }
-    if (list && /^\s+\S/.test(line)) { list.last.append(el('br'), ...mdInline(line.trim())); continue; }
+    if (list && /^\s+\S/.test(line)) { list.last.append(el('br'), ...mdInline(line.trim())); continue; } // a list item that wraps
     flushList();
     para.push(line.replace(/^\s+/, ''));
   }
@@ -1181,10 +1303,11 @@ function renderBoard(a) {
   if (boardTab && !tabs.includes(boardTab)) boardTab = '';
   const key = JSON.stringify([a?.id, a?.name, posts.map(p => [p.key, p.title, p.date, p.url, p.image, p.body]), boardTab]);
   if (key === boardKey) return;
-  const switched = boardFor !== (a?.id || '');
-  if (switched && boardTab) { boardTab = ''; return renderBoard(a); }
+  const switched = boardFor !== (a?.id || ''); // (another game: no slide, the whole view fades in)
+  if (switched && boardTab) { boardTab = ''; return renderBoard(a); } // (each game starts on "All")
   boardFor = a?.id || '';
   boardKey = key;
+  // chips only when there's something to filter
   $('#board-chips').replaceChildren(...(tabs.length > 1 ? [['', 'All', posts.length], ...tabs.map(t => [t, t, posts.filter(p => p.tab === t).length])].map(([v, label, n]) =>
     el('button', { class: `chip${v === boardTab ? ' on' : ''}`, onclick: () => { if (boardTab !== v) { boardTab = v; renderBoard(cur()); } } },
       el('span', { class: 'chip-t', text: label }), el('span', { class: 'n', text: String(n) }))) : []));
@@ -1196,11 +1319,13 @@ function renderBoard(a) {
       el('span', { text: `When ${a?.name || 'this game'} posts news or updates, they show up here.` })),
   ]));
   if (!switched && !reduceMotion()) { box.classList.remove('vl-tab-r'); void box.offsetWidth; box.classList.add('vl-tab-r'); }
+  // "Read more" only where the clamp really cuts something off (a hidden view measures 0: keep the guess then)
   requestAnimationFrame(() => box.querySelectorAll('.post-body.clamp').forEach(b => {
     if (b.clientHeight && b.scrollHeight <= b.clientHeight + 4) { b.classList.remove('clamp'); b._more?.remove(); }
   }));
 }
 
+// ── about (the description) + friends playing it ─────────────────────────────
 let aboutKey = '';
 function renderAbout(a) {
   const box = $('#gv-about');
@@ -1217,6 +1342,7 @@ function renderAbout(a) {
     el('div', { class: 'gv-about-in' }, text, more,
       el('div', { class: 'gv-by' }, a.community ? ['by ', el('b', { text: a.author || '?' })] : 'A Hyperfocus game')));
 }
+// friends who are playing this right now (Nookara friends' activity)
 let friendsKey = '';
 function renderFriends(a) {
   const box = $('#gv-friends');
@@ -1242,6 +1368,7 @@ function renderVisuals(force) {
   const switched = keys.visId !== (a?.id || '');
   keys.visId = a?.id || '';
   $('#gv').hidden = !a;
+  // a game without its own colour gets your Nookara accent on its Play button
   const accent = /^#[0-9a-f]{6}$/i.test(a?.accent || '') ? a.accent : (getComputedStyle(document.documentElement).getPropertyValue('--vl').trim() || '#9d8ad1');
   document.documentElement.style.setProperty('--accent', accent);
   document.documentElement.style.setProperty('--accent-ink', inkFor(accent));
@@ -1251,6 +1378,7 @@ function renderVisuals(force) {
   zone.hidden = !a?.video || S.settings.videoBackgrounds === false;
   zone.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === mediaMode(a)));
 
+  // "logo": an image URL/path, or just text to print on the cover
   const logo = $('#app-logo'), title = $('#app-title');
   const logoVal = String(a?.logo || '').trim();
   if (a && isUrl(logoVal)) {
@@ -1263,6 +1391,7 @@ function renderVisuals(force) {
     title.hidden = !a;
     title.textContent = a ? (logoVal || a.name || a.id) : '';
   }
+  // community games: who made it, under the logo
   const by = $('#hero-by');
   by.hidden = !a?.community;
   if (a?.community) by.replaceChildren('by ', el('b', { text: a.author || '?' }));
@@ -1276,20 +1405,22 @@ function renderVisuals(force) {
     if (!reduceMotion()) for (const n of [$('#hero-in'), $('#gv-body')]) { n.classList.remove('gv-in'); void n.offsetWidth; n.classList.add('gv-in'); }
   }
 }
+// the side column's live parts (installs, screenshots, friends come and go between game switches)
 function renderSide() {
   const a = cur();
   drawShots(a);
   renderFriends(a);
 }
+// ── launch / update button ───────────────────────────────────────────────────
 function labelFor(a, st, job) {
   switch (st) {
-    case 'buy': return ['Buy', 'external'];
-    case 'external': return [a.buttonLabel ? String(a.buttonLabel) : 'Download', 'external'];
-    case 'soon': return [capFirst(stageInfo(a, true)?.text || 'coming soon'), 'calendar'];
-    case 'winonly': return ['Windows only', 'windows'];
+    case 'buy': return ['Buy', 'external']; // opens nookara.cc/buy in the browser
+    case 'external': return [a.buttonLabel ? String(a.buttonLabel) : 'Download', 'external']; // installLink in the browser
+    case 'soon': return [capFirst(stageInfo(a, true)?.text || 'coming soon'), 'calendar']; // "Coming soon" / "Coming Dec 1" - disabled (no download yet)
+    case 'winonly': return ['Windows only', 'windows']; // macOS, no Mac build - disabled
     case 'install': return ['Install', 'download'];
     case 'update': return ['Update', 'update'];
-    case 'repair': return ['Repair', 'repair'];
+    case 'repair': return ['Repair', 'repair']; // same version, new file = a quick fix
     case 'ready': return [verb(a), 'play'];
     case 'running': return ['Running', 'play'];
     case 'downloading': return [`${pct(job)}%`, 'pause'];
@@ -1299,6 +1430,8 @@ function labelFor(a, st, job) {
     default: return ['Unavailable', 'lock'];
   }
 }
+// the small line under the button is only for downloads in progress
+// (version + update status live in the hover card, playtime in the stats card)
 function subText(a, st, job) {
   switch (st) {
     case 'downloading': {
@@ -1306,7 +1439,7 @@ function subText(a, st, job) {
       return `${fmtBytes(job.received)} / ${job.total ? fmtBytes(job.total) : '?'} · ${fmtBytes(job.speed || 0)}/s · ${fmtEta(eta)} left`;
     }
     case 'paused': return `paused · ${fmtBytes(job.received)} / ${job.total ? fmtBytes(job.total) : '?'}`;
-    case 'buy': {
+    case 'buy': { // on sale: "300 credits (was 400) · -25% · sale ends in 2d 4h"
       const p = priceView(a);
       return p.sale ? `${credits(p.now)} (was ${Number(p.full).toLocaleString()}) · -${p.off}% · sale ends in ${timeLeft(p.until)}` : credits(p.full);
     }
@@ -1315,6 +1448,7 @@ function subText(a, st, job) {
     default: return '';
   }
 }
+// total playtime from the Nookara account (+ whatever is running right now)
 function fmtPlaytime(s) {
   s = Math.floor(s);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -1334,6 +1468,9 @@ function agoText(t) {
   if (d < 30) return `${d} days ago`;
   return new Date(t).toLocaleDateString();
 }
+// the play bar's stats, like Steam: last played + play time (once it's installed or you've played it), then
+// achievements (drawAchWidget) and controller support (renderPadStat) - fitStats drops whole ones when it gets tight;
+// the cloud save is a tag over Play (renderCloudLine)
 function renderStats(a, st, inst) {
   const secs = playedSeconds(a);
   const running = st === 'running';
@@ -1348,6 +1485,7 @@ function renderStats(a, st, inst) {
   last.classList.toggle('live', running);
   last.title = lastAt && !running ? new Date(lastAt).toLocaleString() : '';
 }
+// apps.json / community "controller": true / "partial" / false (missing = not said = no stat)
 function renderPadStat(a) {
   const c = a?.controller;
   const box = $('#st-pad');
@@ -1359,17 +1497,18 @@ function renderPadStat(a) {
   box.title = c === true ? 'Plays with a controller' : c === 'partial' ? 'Some parts may need your mouse and/or keyboard' : "Doesn't support controllers";
 }
 
+// hover card on a game's button / the play button: version + update status
 const hoverCard = el('div', { id: 'hover-card', hidden: true });
 document.body.append(hoverCard);
 let hoverFor = null, hoverTimer = null;
 function showHover(id, anchor, side) {
   clearTimeout(hoverTimer);
   const go = () => { hoverFor = { id, anchor, side }; drawHover(); };
-  if (hoverFor) go();
+  if (hoverFor) go(); // already showing one: just move it
   else hoverTimer = setTimeout(go, 180);
 }
 function hideNow() { clearTimeout(hoverTimer); hoverFor = null; hoverCard.hidden = true; }
-function hideHover() { clearTimeout(hoverTimer); hoverTimer = setTimeout(hideNow, 60); }
+function hideHover() { clearTimeout(hoverTimer); hoverTimer = setTimeout(hideNow, 60); } // (moving between buttons doesn't flicker)
 function statusInfo(a, key = a.id) {
   const st = (key === a.id ? effStatus(a) : S.status[key]) || 'unavailable';
   const haveInst = key === a.id ? S.installed[a.id] : S.installedBetas?.[a.id];
@@ -1380,7 +1519,7 @@ function statusInfo(a, key = a.id) {
     case 'buy': { const p = priceView(a); return [`costs ${credits(p.now)}${p.sale ? ` (-${p.off}%)` : ''}`, 'off']; }
     case 'install': return ['not installed', 'off'];
     case 'soon': return ['not out yet', 'off'];
-    case 'winonly': return ['no Mac version', 'off'];
+    case 'winonly': return [IS_LINUX ? 'needs Wine' : 'no Mac version', 'off'];
     case 'external': return ['opens in your browser', 'off'];
     case 'running': return ['running', 'run'];
     case 'downloading': return [`${haveInst ? 'updating' : 'downloading'} ${pct(S.jobs[key])}%`, 'run'];
@@ -1422,9 +1561,12 @@ function drawHover() {
   hoverCard.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y))}px`;
 }
 for (const id of ['#play', '#play-beta']) {
-  $(id).addEventListener('mouseenter', () => { if (sel) showHover(sel, $('#play-box'), 'down'); });
+  $(id).addEventListener('mouseenter', () => { if (sel) showHover(sel, $('#play-box'), 'down'); }); // drops down under the play bar
   $(id).addEventListener('mouseleave', hideHover);
 }
+// ── save data cloud: a small tag just above Play (#cloud-chip, anchored to #play-row; it flips under the bar while
+// the bar is stuck to the top of the view) + the conflict question. Quiet states (checking, nothing saved, off) show
+// nothing; errors and conflicts always stay up. Click = back up now (when that makes sense).
 const ago = t => {
   const s = Math.max(0, (Date.now() - t) / 1000);
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : fmtDay(t);
@@ -1449,7 +1591,7 @@ function renderCloudLine(a) {
     error: ['warn', `Cloud save: ${c.error || 'error'}`],
     loggedOut: ['', 'Log in to Nookara to use cloud saves'],
     playing: ['', 'Cloud save uploads when you stop playing'],
-  }[c.state] || ['', ''];
+  }[c.state] || ['', '']; // (checking / empty / off / unsupported: nothing to say)
   const clickable = !beta && ['local', 'synced', 'error'].includes(c.state);
   chip.hidden = !text;
   if (!text) return;
@@ -1465,7 +1607,11 @@ $('#cloud-chip').addEventListener('click', () => {
   const c = a && S.cloud?.[a.id];
   if (a && c && !betaRunning(a) && ['local', 'synced', 'error'].includes(c.state)) attempt(() => hf.cloudCheck(a.id, true));
 });
+// the play bar is stuck to the top once the hero has scrolled away: the cloud tag drops under the bar then
 function syncBarStuck() { $('#play-wrap').classList.toggle('stuck', $('#gv').scrollTop > $('#hero').offsetHeight - 2); }
+// the stats never get cut off. When the bar runs out of room: 1. .tight = slimmer stats + gaps, 2. .squeeze = the
+// split Play's beta label shrinks ("Play V6 Be..."), 3. the controller stat steps aside, 4. .wrap = the stats get
+// their own slim row under the buttons (and only then, if even that row is too narrow, whole stats drop)
 const STAT_DROP = ['#st-pad', '#st-ach', '#st-last', '#st-time'];
 let fitRaf = 0;
 function fitStats() {
@@ -1474,7 +1620,7 @@ function fitStats() {
     const bar = $('#play-wrap'), box = $('#play-stats');
     bar.classList.remove('tight', 'squeeze', 'wrap');
     for (const s of STAT_DROP) $(s).classList.remove('fit-out');
-    if (!box.offsetParent) return;
+    if (!box.offsetParent) return; // (not on screen: measured again when it is - the observer below)
     const over = () => box.scrollWidth > box.clientWidth + 1;
     if (!over()) return;
     bar.classList.add('tight');
@@ -1483,7 +1629,7 @@ function fitStats() {
     $('#st-pad').classList.add('fit-out');
     if (!over()) return;
     $('#st-pad').classList.remove('fit-out');
-    bar.classList.remove('squeeze');
+    bar.classList.remove('squeeze'); // (its own row: the buttons get their full labels back)
     bar.classList.add('wrap');
     for (const s of STAT_DROP) {
       if (!over()) break;
@@ -1491,7 +1637,10 @@ function fitStats() {
     }
   });
 }
-new ResizeObserver(fitStats).observe($('#play-wrap'));
+new ResizeObserver(fitStats).observe($('#play-wrap')); // (the bar's width only follows the window: no feedback loop)
+// a game wants Nookara permissions our login doesn't have: ask (Allow -> approve it on Nookara in the browser).
+// Community games ask the first time for EVERY permission (q.community): Allow = its own login (the ones marked
+// "on Nookara" still get approved in the browser), "Play without it" = no login at all, Cancel = don't start.
 hf.on('gamePerms', q => {
   let done = false;
   const finish = choice => { if (done) return; done = true; hf.gamePermsResolve(q.reqId, choice).catch(() => {}); };
@@ -1515,11 +1664,12 @@ hf.on('gamePerms', q => {
       el('button', { class: 'btn ghost', text: 'Cancel', onclick: () => { closeModal('game-perms'); finish('cancel'); } }),
       el('button', { class: 'btn ghost', text: comm ? 'Play without it' : 'Play without them', onclick: () => { closeModal('game-perms'); finish('limited'); } }),
       el('button', { class: 'btn', text: 'Allow', onclick: () => {
-        if (extra.length) waiting(); else closeModal('game-perms');
+        if (extra.length) waiting(); else closeModal('game-perms'); // (nothing to approve in the browser: it just starts)
         finish('allow');
       } })));
   const back = openModal('game-perms', 'permission request', body, { dismiss: false });
   back?.querySelector?.('.m-x')?.addEventListener('click', () => { closeModal('game-perms'); finish('cancel'); });
+  // after Allow: waiting for the approval on nookara.cc
   function waiting() {
     body.replaceChildren(
       el('div', { class: 'gp-head' }, el('div', { class: 'gp-spin' }), el('p', {}, 'Approve ', el('b', { text: q.name }), ' on the Nookara page that just opened in your browser...')),
@@ -1547,6 +1697,8 @@ hf.on('cloudConflict', q => {
   back?.querySelector?.('.m-x')?.addEventListener('click', () => finish('cancel'));
 });
 
+// joining a game / accepting an invite while both the release and your beta of it are installed: which one to start?
+// Cancel (or Esc / the X / the backdrop) does nothing - the join stays pending, so Play on either build still picks it up.
 hf.on('joinWhich', q => {
   let done = false;
   const finish = choice => { if (done) return; done = true; closeModal('join-which'); hf.joinResolve(q.reqId, choice).catch(() => {}); };
@@ -1558,7 +1710,7 @@ hf.on('joinWhich', q => {
       pick(q.releaseLabel, 'the normal game', 'release', true),
       pick(q.betaLabel, 'your beta', 'beta')),
     el('div', { class: 'acts' }, el('button', { class: 'btn ghost', text: 'Cancel', onclick: () => finish('cancel') }))),
-  { dismiss: true, onclose: () => finish('cancel') });
+  { dismiss: true, onclose: () => finish('cancel') }); // (Esc / the X / the backdrop / a newer question = cancel; finish() ignores it once answered)
 });
 
 function renderPlay() {
@@ -1569,15 +1721,16 @@ function renderPlay() {
   const st = effStatus(a) || 'unavailable';
   const job = S.jobs[a.id];
   const inst = S.installed[a.id];
-  const b = chosenBeta(a);
+  const b = chosenBeta(a); // a beta chosen: Play splits into the release half (#play) + the beta half (#play-beta)
   const busy = BUSY.includes(st);
-  const relBlocked = !!b && betaRunning(a) && st === 'ready';
+  const relBlocked = !!b && betaRunning(a) && st === 'ready'; // the beta is open: the release can't start too
   const off = st === 'running' || st === 'unavailable' || st === 'soon' || st === 'winonly' || relBlocked;
   const play = $('#play');
   play.className = busy ? 'busy' : off ? 'off' : '';
   let [label, icon] = labelFor(a, st, job);
   if (b && ['ready', 'install', 'update', 'repair'].includes(st)) label += ' Release';
   $('#play-label').textContent = label;
+  // on sale: the green "-25%" tag on the Buy button (Steam-style)
   const sale = st === 'buy' ? priceView(a) : null;
   $('#play-off').hidden = !sale?.sale;
   if (sale?.sale) $('#play-off').textContent = `-${sale.off}%`;
@@ -1585,6 +1738,7 @@ function renderPlay() {
   $('#play-fill').style.width = busy ? `${busyPct(a.id)}%` : '0%';
   play.disabled = ['running', 'verifying', 'installing', 'unavailable', 'soon', 'winonly'].includes(st) || relBlocked;
   $('#play-row').classList.toggle('split', !!b);
+  // a coming-soon game within two weeks of its date: "coming in 5 days" / "coming tomorrow" / "coming today"
   const soonIn = releaseIn(a);
   let sub = [soonIn && `coming ${soonIn}`, subText(a, st, job)].filter(Boolean).join('\n');
   const pb = $('#play-beta');
@@ -1592,7 +1746,7 @@ function renderPlay() {
   if (b) {
     const h = betaHalf(a, b);
     const bBusy = BUSY.includes(h.st);
-    const betaBlocked = h.st === 'ready' && gameRunning(a) && !betaRunning(a);
+    const betaBlocked = h.st === 'ready' && gameRunning(a) && !betaRunning(a); // the release is open
     pb.className = bBusy ? 'busy' : h.st === 'running' || h.st === 'unavailable' || h.st === 'winonly' || betaBlocked ? 'off' : '';
     $('#play-beta-label').textContent = h.label;
     if ($('#play-beta-ico').dataset.icon !== h.icon) { $('#play-beta-ico').innerHTML = ICONS[h.icon]; $('#play-beta-ico').dataset.icon = h.icon; }
@@ -1613,9 +1767,11 @@ function renderPlay() {
   $('#gv-store').hidden = !!S.offlineMode;
   if (relBlocked) play.title = `Close ${b.name} first - the release and the beta can't run together`;
   else if (st === 'soon') play.title = stageInfo(a).title;
+  else if (st === 'unavailable' && a.unavailable) play.title = `Unavailable right now${a.unavailableNote ? `: ${a.unavailableNote}` : ''}`;
   else if (st === 'winonly') play.title = WINONLY_TITLE;
-  drawHover();
+  drawHover(); // keeps the hover card's status live (download %, running...)
 }
+// the beta half of Play: label, icon and status of the chosen beta ("Play <name>", "Install <name>", "No build yet"...)
 function betaHalf(a, b) {
   const st = S.status[a.id + BETA] || 'unavailable';
   const job = S.jobs[a.id + BETA];
@@ -1623,6 +1779,7 @@ function betaHalf(a, b) {
   if (['ready', 'install', 'update', 'repair'].includes(st)) label = `${label} ${b.name}`;
   return { st, job, label, icon };
 }
+// the strip over the play card: which beta you're in + what its developer says about it
 function renderBetaNotice(b) {
   const n = $('#gbeta-notice');
   n.hidden = !b;
@@ -1631,12 +1788,13 @@ function renderBetaNotice(b) {
   if (n.dataset.k === k) return;
   n.dataset.k = k;
   const notes = String(b.notes || '').trim();
-  n.title = notes ? `${b.name}\n\n${notes}` : b.name;
+  n.title = notes ? `${b.name}\n\n${notes}` : b.name; // the full text on hover (the strip clamps it)
   n.replaceChildren(el('span', { class: 'gbn-ico', html: ICONS.flask }),
     el('div', { class: 'gbn-txt' },
       el('b', { text: `You're in the ${b.name} beta${betaVer(b) ? ` · ${betaVer(b)}` : ''}` }),
       notes ? el('span', { class: 'gbn-notes', text: notes }) : null));
 }
+// click the beta half: same buttons as the release, minus the install-folder window (it goes next to the release)
 $('#play-beta').addEventListener('click', () => {
   const a = cur();
   if (a) betaClick(a);
@@ -1649,6 +1807,8 @@ function betaClick(a) {
   else if (st === 'ready') attempt(() => hf.betaLaunch(a.id));
   else if (st === 'downloading') attempt(() => hf.pause(a.id + BETA));
 }
+// apps.json "controller": false (or "partial") + a controller is connected -> warn on the Play button
+// (true or missing = no warning)
 function renderPadWarn(a) {
   const partial = a?.controller === 'partial';
   const show = (a?.controller === false || partial) && padConnected();
@@ -1663,6 +1823,7 @@ function renderPadWarn(a) {
   $('#play').title = show ? (partial ? 'Partially supports controllers' : "Doesn't support controllers") : '';
 }
 $('#play').addEventListener('click', () => { const a = cur(); if (a) primaryAction(a); });
+// what the big Play button does for a game (also the library rows' play button + double-click, and the store)
 function primaryAction(a) {
   const st = effStatus(a);
   if (st === 'buy') openBuy(a);
@@ -1672,6 +1833,7 @@ function primaryAction(a) {
   else if (st === 'ready') attempt(() => hf.launch(a.id));
   else if (st === 'downloading') attempt(() => hf.pause(a.id));
 }
+// the store: buying (and refunds) happen on Nookara in the browser; Nookara tells us when it's done
 const buyUrlOf = a => a.buyUrl || `https://nookara.cc/buy/${encodeURIComponent(a.id)}`;
 function openExternalApp(a) {
   hf.openUrl(a.download.url);
@@ -1691,6 +1853,7 @@ $('#play-more').addEventListener('click', () => {
   fillMenu(m, gameMenuItems(a));
   dropMenu(m, $('#play-more'));
 });
+// right-click a game (sidebar or the all-games grid): the same menu, where you clicked
 function openGameMenu(e, id) {
   e.preventDefault();
   const a = apps().find(x => x.id === id);
@@ -1699,7 +1862,7 @@ function openGameMenu(e, id) {
   const m = $('#ctx-menu');
   const st = effStatus(a);
   const first = [];
-  const cb = chosenBeta(a), cbs = cb ? betaHalf(a, cb) : null;
+  const cb = chosenBeta(a), cbs = cb ? betaHalf(a, cb) : null; // a chosen beta: both builds get an entry
   const rel = cb ? ' Release' : '';
   if (st === 'ready') first.push({ label: (a.type === 'Game' ? 'Play' : 'Launch') + rel, icon: 'play', run: () => attempt(() => hf.launch(a.id)) });
   else if (st === 'buy') first.push({ label: `Buy (${credits(priceView(a).now)})`, icon: 'external', run: () => openBuy(a) });
@@ -1730,12 +1893,13 @@ function gameMenuItems(a) {
   if (bst === 'paused') items.push({ label: 'Resume beta download', icon: 'download', run: () => attempt(() => hf.betaInstall(a.id)) });
   if (bst === 'downloading' || bst === 'paused') items.push({ label: 'Cancel beta download', icon: 'xcircle', danger: true, run: () => attempt(() => hf.cancel(bk)) }, '-');
   items.push({ label: isPinned(a.id) ? 'Unpin' : 'Pin to top', icon: 'pin', run: () => togglePin(a.id) });
-  items.push({ label: 'Game settings', icon: 'gear', run: () => openGameSettings(a) });
+  items.push({ label: 'Game settings', icon: 'gear', run: () => openGameSettings(a) }); // betas live in here
   if (!S.offlineMode) items.push({ label: 'Check for updates', icon: 'refresh', run: checkUpdates });
   items.push({ label: 'Screenshots folder', icon: 'camera', run: () => attempt(() => hf.shotFolder(a.id)) });
   if (a.purchase?.refundable) items.push({ label: `Refund (${Number(a.purchase.price).toLocaleString()} credits)`, icon: 'external', run: () => hf.openUrl(buyUrlOf(a)) });
   if (!S.offlineMode) items.push({ label: 'View in the store', icon: 'store', run: () => { setTab('store'); openStorePage(a.id); } });
   if (a.community) items.push({ label: 'View on the website', icon: 'external', run: () => hf.openUrl(`https://nookara.cc/community/#/game/${a.communityId}`) });
+  // official games too (since 1.3.33): out of the library + uninstalled (release and beta)
   const bBusy = BUSY.includes(S.status[a.id + BETA]);
   if (!S.offlineMode && (a.community || libIds().includes(a.id) || inst || S.installedBetas?.[a.id]) && !gameRunning(a) && !BUSY.includes(st) && !bBusy) {
     items.push({ label: 'Remove from library', icon: 'trash', danger: true, run: async () => {
@@ -1758,6 +1922,7 @@ function gameMenuItems(a) {
       } });
     }
   }
+  // the chosen beta's own install (next to the release)
   if (binst && !BUSY.includes(bst)) {
     items.push('-', { label: 'Open beta install folder', icon: 'folder', run: () => hf.openFolder(bk) });
     if (bst !== 'running' && b.download?.url) {
@@ -1772,6 +1937,7 @@ function gameMenuItems(a) {
       } });
     }
   }
+  // save data cloud
   if (a.saveData && (!Array.isArray(a.saveData) || a.saveData.length)) {
     const off = (S.settings.cloudSavesOff || []).includes(a.id);
     items.push('-', { label: off ? 'Turn on cloud saves' : 'Turn off cloud saves', icon: 'cloud', run: () => attempt(() => hf.cloudToggle(a.id, off)) });
@@ -1779,6 +1945,7 @@ function gameMenuItems(a) {
     items.push({ label: 'Open save folder', icon: 'folder', run: () => attempt(() => hf.cloudOpen(a.id)) });
     items.push({ label: 'Save backups on this PC', icon: 'folder', run: () => attempt(() => hf.cloudBackups(a.id)) });
   }
+  // developer mode: the IDs you need for the Hyperfocus / Nookara extensions
   if (S.settings.devMode) {
     const achs = achList(a);
     items.push('-', { label: 'Copy game ID', icon: 'copy', run: () => attempt(async () => { await hf.devTool('copy', a.id); toast(`Copied the game ID: ${a.id}`, 'ok'); }) });
@@ -1801,11 +1968,13 @@ async function checkUpdates() {
   else toast('Library refreshed.', 'ok');
 }
 
+// ── can't reach the server / Offline Mode ────────────────────────────────────
 function renderOffline() {
   const gate = !!S.serverDown && !S.offlineMode;
   const known = !!S.manifestChecked || !!S.offlineMode;
-  document.body.classList.toggle('hold-ui', !known || gate || needLogin());
-  $('#offline-gate').hidden = !gate || !revealed;
+  // nothing of the launcher shows until we know the server's there (or you picked Offline Mode)
+  document.body.classList.toggle('hold-ui', !known || gate || needLogin()); // (signed out: only the sign-in gate)
+  $('#offline-gate').hidden = !gate || !revealed; // waits for the opening fox, never on top of it
   $('#connecting').hidden = known || !revealed;
   if (gate) $('#og-why').textContent = S.manifestError ? `(${S.manifestError})` : '';
   $('#offline-banner').hidden = !S.offlineMode;
@@ -1829,6 +1998,7 @@ $('#ob-reconnect').addEventListener('click', e => {
   });
 });
 
+// ── empty / offline ──────────────────────────────────────────────────────────
 function renderEmpty() {
   let content = null;
   if (!S.manifest) {
@@ -1850,10 +2020,16 @@ function renderEmpty() {
   keys.empty = key;
 }
 
+// ── background music ─────────────────────────────────────────────────────────
+// The launcher's music (manifest.launcher.music), or the selected game's own
+// "music" from apps.json. Every source has its own player that keeps its place:
+// switching games crossfades (same 0.6 s as the cover image) and PAUSES the one you
+// left, so coming back picks up right where it was instead of starting over.
 const MUSIC_FADE_MS = 600;
-const players = new Map();
-let activeMusic = null;
+const players = new Map(); // url -> { url, a, list, i, ready, fadeTok, fadeTarget, fading }
+let activeMusic = null;    // url of the source that should be heard right now
 function fadeTo(p, to, ms) {
+  // already heading there (or there): don't restart - renders happen all the time
   if (p.fadeTarget === to && (p.fading || Math.abs(p.a.volume - to) < 0.001)) return p.fading || Promise.resolve(true);
   const tok = p.fadeTok = (p.fadeTok || 0) + 1;
   p.fadeTarget = to;
@@ -1870,12 +2046,14 @@ function fadeTo(p, to, ms) {
   });
   return p.fading;
 }
+// the selected game's own "music" plays while it's open; games without one (and the Store / Friends / profile
+// tabs, and the sign-in gate) use the launcher music. (same formats: an audio file or a .json playlist)
 const musicUrl = () => {
   const own = tab !== 'library' || needLogin() ? '' : cur()?.music;
   return String((typeof own === 'string' && own.trim()) || S?.manifest?.launcher?.music || '').trim();
 };
 const targetVolume = () => (S.settings.musicMuted ? 0 : Math.max(0, Math.min(1, Number(S.settings.musicVolume ?? 0.4))));
-const shouldPlay = () => visible && !S.running.length && targetVolume() > 0 && !trailer && !pageTrailer;
+const shouldPlay = () => visible && !S.running.length && targetVolume() > 0 && !trailer && !pageTrailer; // (a trailer being watched has the sound)
 function loadTrack(p) {
   p.a.src = p.list[p.i];
   p.a.loop = p.list.length === 1;
@@ -1900,6 +2078,10 @@ function playerFor(url) {
   players.set(url, p);
   return p;
 }
+// launch.mp3 plays once when the launcher window first opens (at the music volume).
+// The opening (the fox on the stars) stays until EVERYTHING is loaded - the game list,
+// the selected game's cover, logo and music - and launch.mp3 has played at least 3 s.
+// Then the fox fades out, launch.mp3 fades away and the music fades in.
 const intro = { done: false, a: null, ended: false };
 const INTRO_MIN_S = 3;
 let revealed = false;
@@ -1909,6 +2091,7 @@ const waitFor = (node, events, ms) => new Promise(res => {
   const t = setTimeout(done, ms);
   events.forEach(e => node.addEventListener(e, done, { once: true }));
 });
+// is the selected game ready to be seen + heard? (false = the list isn't here yet, ask again later)
 async function bootLoaded() {
   if (!S || !(S.manifestChecked || S.offlineMode || S.serverDown)) return false;
   const waits = [];
@@ -1927,13 +2110,15 @@ async function bootLoaded() {
 function checkBoot() {
   if (boot.loaded || boot.checking || revealed) return;
   boot.checking = true;
+  // (a moment later: this render hasn't put the cover / logo in yet)
   new Promise(r => setTimeout(r, 50)).then(bootLoaded).then(ok => {
     boot.checking = false;
-    if (!ok) return;
+    if (!ok) return; // the next render asks again
     boot.loaded = true;
     maybeReveal();
   }, () => { boot.checking = false; boot.loaded = true; maybeReveal(); });
 }
+// loaded + launch.mp3 at least 3 s in (or already over / couldn't play)
 function maybeReveal() {
   if (revealed || !boot.loaded) return;
   const a = intro.a;
@@ -1944,6 +2129,7 @@ let firstMusicFade = true;
 function reveal() {
   if (revealed) return;
   revealed = true;
+  // launch.mp3 fades away under the music instead of both playing over each other
   const ia = intro.a;
   if (ia && !ia.ended && !ia.paused) {
     const from = ia.volume, t0 = performance.now();
@@ -1961,13 +2147,14 @@ function reveal() {
   setTimeout(() => {
     document.body.classList.remove('intro', 'intro-out');
     document.getElementById('splash')?.remove();
-    if (S) { renderOffline(); renderLoginGate(); maybeShowDrops(); }
-  }, 500);
+    if (S) { renderOffline(); renderLoginGate(); maybeShowDrops(); } // (the gates + the new games popup were waiting for this)
+  }, 500); // = the zoom/fade length in style.css
 }
+// the launch sound ignores mute: your music volume level, or 40% if that is at 0
 const introVolume = () => { const v = Math.max(0, Math.min(1, Number(S.settings.musicVolume ?? 0.4))); return v > 0 ? v : 0.4; };
 function playIntro() {
-  if (!visible) { if (intro.a && !intro.a.paused) intro.a.pause(); return; }
-  if (S.running.length) {
+  if (!visible) { if (intro.a && !intro.a.paused) intro.a.pause(); return; } // wait until the window shows
+  if (S.running.length) { // a game is already running: skip it (mute/volume never skip it)
     reveal();
     intro.done = true;
     if (intro.a) intro.a.pause();
@@ -1976,32 +2163,34 @@ function playIntro() {
   }
   if (!intro.a) {
     const a = intro.a = new Audio('../assets/sounds/launch.mp3');
+    // over (or couldn't play): from now on only the loading holds the opening
     const over = () => { intro.ended = true; maybeReveal(); };
     a.addEventListener('ended', over);
     a.addEventListener('error', over);
     a.addEventListener('timeupdate', maybeReveal);
-    setTimeout(reveal, 25000);
+    setTimeout(reveal, 25000); // never get stuck on the splash (a dead music link, say)
     a.volume = introVolume();
     a.play().catch(over);
     checkBoot();
     return;
   }
-  intro.a.volume = introVolume();
+  intro.a.volume = introVolume(); // follows the volume slider while it plays (but not mute)
   if (intro.a.paused && !intro.a.ended) intro.a.play().catch(() => {});
 }
 function syncMusic() {
   if (!S) return;
-  if (!intro.done) { playIntro(); if (!intro.done) return; }
+  if (!intro.done) { playIntro(); if (!intro.done) return; } // music waits for the launch sound
   for (const p of players.values()) {
     const wanted = p.url === activeMusic && shouldPlay() && p.list.length > 0;
     if (wanted) {
       if (p.a.paused) {
-        const ms = firstMusicFade ? 1800 : MUSIC_FADE_MS;
+        const ms = firstMusicFade ? 1800 : MUSIC_FADE_MS; // the first fade-in, after the opening, is slow
         firstMusicFade = false;
         p.a.play().then(() => fadeTo(p, targetVolume(), ms)).catch(() => {});
       }
-      else fadeTo(p, targetVolume(), p.fadeTarget === 0 ? MUSIC_FADE_MS : 150);
+      else fadeTo(p, targetVolume(), p.fadeTarget === 0 ? MUSIC_FADE_MS : 150); // coming back vs. a volume change
     } else if (!p.a.paused) {
+      // fade out, then pause where it is (resumes from here next time)
       fadeTo(p, 0, MUSIC_FADE_MS).then(ok => {
         if (ok && !(p.url === activeMusic && shouldPlay())) p.a.pause();
       });
@@ -2013,7 +2202,7 @@ async function updateMusic() {
   if (url !== activeMusic) {
     activeMusic = url;
     const p = url ? playerFor(url) : null;
-    syncMusic();
+    syncMusic(); // the old one starts fading out right away
     if (p && !p.list.length) {
       await p.ready;
       if (activeMusic !== url) return;
@@ -2021,6 +2210,7 @@ async function updateMusic() {
   }
   syncMusic();
 }
+// music button in the top bar: click = mute, hover = volume slider
 function renderVolume() {
   $('#vol-wrap').hidden = !musicUrl();
   const v = Math.round((S.settings.musicMuted ? 0 : S.settings.musicVolume ?? 0.4) * 100);
@@ -2052,7 +2242,13 @@ $('#btn-vol').addEventListener('click', () => {
   hf.setSettings(patch).catch(() => {});
 });
 
+// ── game settings: betas ─────────────────────────────────────────────────────
+// The menu next to Play (or right-click a game) > Game settings. Betas you're in (pick one = the Play button splits), public betas
+// you can join, leaving, and a box for a beta code. Redrawn from the live state (render() calls
+// drawGameSettings), so a Join / Leave / new build shows up right away.
 let gsApp = null, gsKey = '', gsRefs = null;
+// "Redeem a game code": one box for a game key (XXXXX-XXXXX-XXXXX = the game is yours) and a beta code
+// (XXXX-XXXX = only its beta). Main adds / picks it and selects the game; this just says what happened.
 async function redeemCode(raw, btn) {
   const code = String(raw || '').trim();
   if (!code) { toast('Type a code first.', 'err'); return null; }
@@ -2065,6 +2261,7 @@ async function redeemCode(raw, btn) {
   toast(r.chosen ? `You're in the ${r.beta.name} beta${game}!` : `You joined ${r.beta.name}${game} - pick it in the game's settings (another beta is installed, so switching is up to you).`, 'ok');
   return r;
 }
+// the redeem window (the library list's "Redeem a game code", settings, a game's settings)
 function openRedeem() {
   const input = el('input', { class: 'field grow rd-in', placeholder: 'XXXXX-XXXXX-XXXXX', maxlength: 32, spellcheck: 'false', autocomplete: 'off' });
   const go = el('button', { class: 'btn' }, el('span', { class: 'btn-ico', html: ICONS.key }), el('span', { text: 'Redeem' }));
@@ -2088,6 +2285,7 @@ function openRedeem() {
 }
 $('#lib-redeem .lrd-ico').innerHTML = ICONS.key;
 $('#lib-redeem').addEventListener('click', () => openRedeem());
+// switch the beta you play (null = release only). An installed beta is the only one allowed, so switching away uninstalls it.
 async function selectBeta(a, betaId) {
   if ((S.settings.betaChoice?.[a.id] || null) === betaId) return true;
   const rec = S.installedBetas?.[a.id];
@@ -2117,7 +2315,9 @@ async function leaveJoinedBeta(a, b) {
 function openGameSettings(a) {
   gsApp = a.id;
   gsKey = '';
+  // (codes go through the one "Redeem a game code" window - it opens on top of this one)
   const go = el('button', { class: 'btn ghost gs-redeem', onclick: () => openRedeem() }, el('span', { class: 'btn-ico', html: ICONS.key }), el('span', { text: 'Redeem a game code...' }));
+  // a community game that gets a Nookara login from us: what you answered its prompt + a way to take it back
   const login = a.community && a.veloraToken ? el('div', { class: 'gs-login' }) : null;
   gsRefs = { list: el('div', { class: 'gs-list' }), go, login };
   openModal('game-settings', `${a.name || a.id} - game settings`, el('div', { class: 'dialog gs' },
@@ -2179,6 +2379,8 @@ function drawGameSettings(force) {
   ].filter(Boolean));
 }
 
+// the Game settings window's "velora login" row (community games with veloraToken): the answer main remembered
+// (settings.gameLogins, same project + scopes + account = still counts, see gameLoginEnv) + Revoke / Ask again
 function drawGameLogin(a, lg) {
   const box = gsRefs?.login;
   if (!box) return;
@@ -2200,6 +2402,7 @@ function drawGameLogin(a, lg) {
     lg ? forget(same && lg.allow ? 'Revoke' : 'Ask again', same && lg.allow ? `Revoked - ${a.name || a.id} asks again next time you play.` : `${a.name || a.id} asks again next time you play.`) : null));
 }
 
+// ── settings ─────────────────────────────────────────────────────────────────
 function check(label, hint, checked, onchange) {
   const input = el('input', { type: 'checkbox' });
   input.checked = !!checked;
@@ -2227,6 +2430,9 @@ function cloudBox() {
 }
 function devTab() {
   const wrap = el('div');
+  // S gets replaced on every state push, so always read the live settings (a copy taken when the
+  // tab opened could show Developer Mode on while the launcher had it off), and redraw from what
+  // the launcher actually saved
   const save = patch => { setS(patch).then(r => { if (r && typeof r === 'object') Object.assign(S.settings, r); draw(); }); draw(); };
   const draw = () => {
     const s = S.settings;
@@ -2288,6 +2494,7 @@ function settingsTab(tab) {
         } }),
         el('button', { class: 'btn ghost', text: 'Open', onclick: () => attempt(() => hf.shotFolder()) })),
       el('span', { class: 'hint', text: "Sorted into a folder per game. Changing the location doesn't move old screenshots." }));
+    // websites allowed / blocked from using the Hyperfocus player + invite blocks
     const siteList = el('div', {});
     const drawSites = () => {
       const cur = Object.entries(S.settings.bridgeOrigins || {});
@@ -2306,11 +2513,14 @@ function settingsTab(tab) {
     const blocksBox = sbox('game blocks (Scratch extension)',
       el('span', { class: 'hint', text: "Websites (like the PenguinMod or TurboWarp editor) have to be allowed before they can use the player + invite blocks - you're asked the first time." }),
       siteList);
+    // a game key or a beta code from a developer: the one "Redeem a game code" window (settings closes - the
+    // launcher moves to the game it was for)
     const redeemGo = el('button', { class: 'btn', onclick: () => { closeModal('settings'); openRedeem(); } }, el('span', { class: 'btn-ico', html: ICONS.key }), el('span', { text: 'Redeem a game code' }));
     return [
       cloudBox(),
-      sbox('launch settings', check(IS_MAC ? 'Open at login' : 'Start with Windows', IS_MAC ? 'Hyperfocus opens when you log in and waits in the menu bar - your games stay one click away.' : 'Hyperfocus starts with Windows and waits in the tray - your games stay one click away.', s.autoLaunch !== false, v => setS({ autoLaunch: v })),
-        check('Show new games when Hyperfocus opens', 'A popup with the games that came out since you last opened the launcher.', S.settings.newGamesPopup !== false, v => setS({ newGamesPopup: v }))),
+      sbox('launch settings', check(IS_MAC || IS_LINUX ? 'Open at login' : 'Start with Windows', IS_LINUX ? 'Hyperfocus opens when you log in and waits in the tray - your games stay one click away.' : IS_MAC ? 'Hyperfocus opens when you log in and waits in the menu bar - your games stay one click away.' : 'Hyperfocus starts with Windows and waits in the tray - your games stay one click away.', s.autoLaunch !== false, v => setS({ autoLaunch: v })),
+        check('Show new games when Hyperfocus opens', 'A popup with the games that came out since you last opened the launcher.', S.settings.newGamesPopup !== false, v => setS({ newGamesPopup: v })),
+        check('Share anonymous usage and crash reports', 'App version, system, language and error details, under a random ID. No name or account.', S.settings.shareInsights !== false, v => setS({ shareInsights: v }))),
       sbox('overlay & notifications',
         check('In-game overlay', 'Press the hotkey while something you launched from Hyperfocus is running.', s.overlayEnabled !== false, v => setS({ overlayEnabled: v })),
         el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Overlay hotkey' }), hotkey),
@@ -2396,6 +2606,7 @@ function openSettings(tab = 'launcher') {
   show(tab);
 }
 
+// ── owner dashboard: how many people used Hyperfocus ─────────────────────────
 async function openDashboard() {
   const body = el('div', { class: 'dash' }, el('p', { class: 'hint', text: 'loading...' }));
   openModal('dash', 'dashboard', body);
@@ -2423,6 +2634,7 @@ async function openDashboard() {
     el('p', { class: 'hint', text: `Counted since ${d.since || 'today'}: every launcher that opens (or refreshes the game list) checks in once a day. 1.3.16+ launchers send an anonymous install ID; older ones are counted by a hashed IP.` }));
 }
 
+// ── launcher self-update ─────────────────────────────────────────────────────
 let luShown = false, luBar = null;
 function showLauncherUpdate(manual, info) {
   const u = info || S.launcherUpdate;
@@ -2450,6 +2662,7 @@ function showLauncherUpdate(manual, info) {
   { dismiss: !u.required });
 }
 
+// ── window controls ──────────────────────────────────────────────────────────
 $('#btn-settings').innerHTML = ICONS.gear;
 $('#btn-min').innerHTML = ICONS.min;
 $('#btn-close').innerHTML = ICONS.close;
@@ -2459,6 +2672,7 @@ $('#ic-last').innerHTML = ICONS.calendar;
 $('#ic-ach').innerHTML = ICONS.trophy;
 $('#ic-pad').innerHTML = ICONS.controller;
 $('#ic-shots').innerHTML = ICONS.camera;
+// the launcher's own mark = the Nookara logo (top bar + the sign-in gate); the fox stays the opening splash
 $('#brand-mark').innerHTML = ICONS.hyperfocusLogo;
 $('#lg-mark').innerHTML = ICONS.hyperfocusLogo;
 $('#media-toggle [data-mode=video]').innerHTML = ICONS.video;
@@ -2478,20 +2692,24 @@ hf.on('visible', v => {
   visible = !!v;
   document.body.classList.toggle('away', !visible);
   document.querySelectorAll('#bg video').forEach(vd => (visible && !trailer && tab === 'library' ? vd.play().catch(() => {}) : vd.pause()));
-  if (!visible) storePausePage();
-  if (!visible && trailer) trailer.video.pause();
+  if (!visible) storePausePage(); // (a store page's trailer stops too)
+  if (!visible && trailer) trailer.video.pause(); // (hidden to the tray: stop it, it stays paused until you press play)
   if (S) syncMusic();
 });
 hf.on('toast', t => toast(t.msg, t.kind));
 hf.on('selectApp', id => { if (S && apps().some(a => a.id === id)) openGame(id); });
-hf.on('storePage', id => { if (S && !S.offlineMode) { setTab('store'); openStorePage(String(id)); } });
+hf.on('storePage', id => { if (S && !S.offlineMode) { setTab('store'); openStorePage(String(id)); } }); // (a coming-soon game from a hyperfocus://add link)
+// live session timer under the launch button while something runs
 setInterval(() => { const a = cur(); if (S && a && S.running.includes(a.id)) renderPlay(); }, 1000);
 
+// ── main render ──────────────────────────────────────────────────────────────
+// beta builds: a banner at the top with the bug report link
 function renderBetaBanner() {
   const b = $('#beta-banner');
   b.hidden = !S.betaBuild;
   if (!S.betaBuild || b.dataset.v === S.version) return;
   b.dataset.v = S.version;
+  // bug reports go to Nookara's report form, with the summary started for you
   const url = `https://nookara.cc/bug-report?${new URLSearchParams({ summary: 'Hyperfocus: ' })}`;
   b.replaceChildren(
     el('b', { text: `beta v${S.version}` }),
@@ -2500,18 +2718,21 @@ function renderBetaBanner() {
 }
 function render() {
   if (!S || !domReady) return;
+  // the selected game is always one from your library (the list order: pinned, recent, A-Z)
   const list = libraryList();
   if (!list.some(a => a.id === sel)) sel = (list.find(a => a.id === S.settings.lastApp) || libraryOrder()[0])?.id || null;
+  // another game picked, the grid opened, offline, or the trailer was changed/removed: close the player
   if (trailer && (trailer.id !== sel || libraryOpen || trailerOf(cur()) !== trailer.url)) closeModal('trailer');
   renderConsole();
-  renderTabs();
+  renderTabs(); // (first: the library's cover places its widgets from real sizes, so it has to be showing)
   renderBetaBanner();
   checkBoot();
   drawAchWidget(cur());
-  document.body.classList.toggle('still', S.settings.videoBackgrounds === false);
+  document.body.classList.toggle('still', S.settings.videoBackgrounds === false); // stars stop drifting too
+  // settings > Animations: off = everything instant, in every window (icons.js reads hf-anim)
   const noAnim = S.settings.animations === false;
   document.documentElement.classList.toggle('no-anim', noAnim);
-  try { if ((localStorage.getItem('hf-anim') === 'off') !== noAnim) localStorage.setItem('hf-anim', noAnim ? 'off' : 'on'); } catch {  }
+  try { if ((localStorage.getItem('hf-anim') === 'off') !== noAnim) localStorage.setItem('hf-anim', noAnim ? 'off' : 'on'); } catch { /* fine */ }
   window.cursorTrail?.set(S.settings.cursorTrail !== false);
   renderLibList();
   renderLibraryView();
@@ -2519,13 +2740,13 @@ function render() {
   renderVisuals();
   renderSide();
   renderPlay();
-  drawGameSettings();
+  drawGameSettings(); // (the game settings window, if it's open)
   renderOffline();
   renderLoginGate();
   renderEmpty();
-  renderStore();
-  renderFriendsTab();
-  renderProfileTab();
+  renderStore(); // (store.js: only redraws when something it shows changed)
+  renderFriendsTab(); // (friends-tab.js, the same)
+  renderProfileTab(); // (profile-tab.js, the same)
   maybeShowDrops();
   renderVolume();
   nudgeRelogin();
@@ -2533,6 +2754,11 @@ function render() {
   if (S.launcherUpdate) showLauncherUpdate(false);
   if (luBar) luBar.style.width = `${pct(S.jobs.__launcher__)}%`;
 }
+// ── console (big screen) mode ────────────────────────────────────────────────
+// Only offered while a controller is connected (main's XInput list, or one this
+// window can see). Main makes the window fill the monitor; here the whole page
+// is scaled up to fit it, the all-games grid becomes home, and a Steam-style
+// button-hint bar sits along the bottom. gamepad.js: View button toggles it too.
 $('#btn-console').innerHTML = ICONS.controller;
 $('#btn-console').addEventListener('click', () => attempt(() => hf.setConsole(!S?.consoleMode)));
 const glyph = (text, cls) => el('span', { class: `pg pg-${cls}`, text });
@@ -2543,7 +2769,7 @@ $('#pad-hints').replaceChildren(
   el('span', { class: 'ph' }, glyph('X', 'x'), 'menu'),
   el('span', { class: 'ph' }, glyph('LB', 'bumper'), glyph('RB', 'bumper'), 'switch game'),
   el('span', { class: 'ph' }, glyph('LT', 'bumper'), glyph('RT', 'bumper'), 'store / library'),
-  el('span', { class: 'ph' }, el('span', { class: 'pg pg-start', html: ICONS.menu }), 'play'),
+  el('span', { class: 'ph' }, el('span', { class: 'pg pg-start', html: ICONS.menu }), 'play'),   // (SVG, never unicode glyphs)
   el('span', { class: 'ph' }, el('span', { class: 'pg pg-start', html: ICONS.copy }), 'exit console mode'),
   el('button', { class: 'btn ghost', id: 'pad-exit', onclick: () => attempt(() => hf.setConsole(false)) },
     el('span', { html: ICONS.controller }), el('span', { text: 'exit console mode' })));
@@ -2561,18 +2787,19 @@ function renderConsole() {
   $('#btn-console').title = on ? 'Leave console mode' : 'Console mode (big screen, for controllers)';
   $('#btn-console').classList.toggle('active', on);
   $('#pad-hints').hidden = !on;
-  $('#btn-library').hidden = !on;
+  $('#btn-library').hidden = !on; // (the games grid is console mode's home; the list does the job otherwise)
   if (on === wasConsole) return;
   wasConsole = on;
   document.body.classList.toggle('console-mode', on);
   applyConsoleZoom();
   closeMenus();
-  if (on) libraryOpen = true;
+  if (on) libraryOpen = true; // home = the big games grid, like Steam's library
 }
 addEventListener('gamepadconnected', () => render());
 addEventListener('gamepaddisconnected', () => render());
 
 hf.on('state', s => { S = s; render(); });
+// (store.js is loaded after this file - the first render waits for every script)
 addEventListener('DOMContentLoaded', () => {
   domReady = true;
   if (S) render(); else hf.getState().then(s => { S = s; render(); });

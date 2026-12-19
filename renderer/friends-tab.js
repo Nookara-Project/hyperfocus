@@ -2,11 +2,18 @@
 /* global hf, ICONS, $, el, S, tab, toast, social, domReady, reduceMotion, fillMenu, dropMenu, closeMenus, confirmBox,
    personPic, smallArt, friendStatus, joinFriendNow, iconBtn, nameColor, openProfileTab, startLogin */
 
+// ── the FRIENDS tab (SPEC-profile.md) ────────────────────────────────────────
+// Your Nookara friends: in-game first, then online, then offline - each with what they're up to ("In joinable game"
+// when their game lets friends join), and Join game / Invite / Message / Profile on the row. A search box + filter
+// chips on top; friend requests and "add a friend" in the side column. The data is the same as the friends window's
+// (the Nookara socket's friend list through 'social', hf.friendRequests / addFriend / ...), nothing new.
+// The header tab is a friends icon that turns green while any are online.
 const fv = { user: '', q: '', filter: 'all', key: '', reqs: null, reqCount: -1, reqBusy: false, shownTab: '', invite: null };
 const FV_FILTERS = [['all', 'All'], ['online', 'Online'], ['playing', 'In game']];
 
 const fvFriends = () => (Array.isArray(social?.friends) ? social.friends : []);
 const isOn = f => !!(f.online || f.activity);
+// the header tab's icon (green while friends are online - in a game counts); the count is in its tooltip
 function renderFriendsChip() {
   const n = fvFriends().filter(isOn).length;
   const chip = document.querySelector('.mtab[data-tab="friends"] .mt-n');
@@ -23,11 +30,12 @@ function loadRequests() {
     .finally(() => { fv.reqBusy = false; renderFriendsTab(); });
 }
 
+// the top bar: search + filter chips
 document.querySelector('#fv-top .sq-ico').innerHTML = ICONS.search;
 $('#fv-q').addEventListener('input', e => { fv.q = e.target.value; renderFriendsTab(); });
 $('#fv-q').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !e.target.value) return;
-  e.stopPropagation();
+  e.stopPropagation(); // (only clear the search)
   e.target.value = fv.q = '';
   renderFriendsTab();
 });
@@ -39,6 +47,7 @@ function renderFvChips() {
   }, label, el('span', { class: 'n', text: String(counts[id]) }))));
 }
 
+// a friend's "..." menu
 function fvMenu(btn, f) {
   const m = $('#people-menu');
   const wasOpen = !m.hidden && m.dataset.for === f.username;
@@ -58,6 +67,7 @@ function fvMenu(btn, f) {
 }
 document.addEventListener('scroll', e => { if (e.target?.id === 'fv-scroll' && !$('#people-menu').hidden) closeMenus(); }, { capture: true, passive: true });
 
+// your game takes invites: an Invite button on everyone who's online (same as the friends window)
 async function fvInvite(name, btn) {
   btn.disabled = true;
   const label = btn.querySelector('.pv-bl');
@@ -111,6 +121,7 @@ function fvList() {
       el('span', { text: q ? 'Try another name, or a game they might be playing.' : 'They show up here as soon as they are.' }))];
   }
   const byName = (x, y) => x.username.localeCompare(y.username, undefined, { sensitivity: 'base' });
+  // in a joinable game first inside "in game"
   const groups = [
     ['In game', list.filter(f => f.activity).sort((x, y) => (!!(y.activity.joinable && y.activity.joinCode) - !!(x.activity.joinable && x.activity.joinCode)) || byName(x, y))],
     ['Online', list.filter(f => !f.activity && f.online).sort(byName)],
@@ -122,6 +133,7 @@ function fvList() {
     el('div', { class: 'fv-list' }, ...rows.map(f => fvRow(f, i++)))));
 }
 
+// "Add a friend" is built once and kept (the list redraws when anyone's status changes - what you're typing stays)
 let fvAdd = null;
 function fvAddBox() {
   if (fvAdd) return fvAdd;
@@ -186,6 +198,7 @@ function renderFriendsTab() {
   const opened = tab === 'friends' && fv.shownTab !== 'friends';
   fv.shownTab = tab;
   if (tab !== 'friends' || !me || S.offlineMode) return;
+  // a new request came in / one was answered (social.requests is the incoming count): fetch the list again
   if (opened || (social && social.requests !== fv.reqCount)) { fv.reqCount = social?.requests ?? -1; loadRequests(); }
   const key = JSON.stringify([social ? [social.loggedIn, social.needsRelogin, fvFriends()] : null, fv.q, fv.filter, fv.reqs, fv.invite]);
   if (key === fv.key) return;

@@ -1,5 +1,7 @@
 'use strict';
 /* global hf, ICONS, ProfileUI */
+// Friends window: your friends (what they're playing, in their Nookara color) on
+// the left; look anyone up / see profiles + game stats / friend requests on the right.
 
 const $ = s => document.querySelector(s);
 function el(tag, props = {}, ...kids) {
@@ -14,6 +16,7 @@ function el(tag, props = {}, ...kids) {
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c);
   return n;
 }
+// st: 'online' (blue outline) | 'playing' (purple) | 'offline' (grey)
 function pic(url, name, st = 'offline') {
   const letter = () => el('span', { class: `pfp st-${st}`, text: (name || '?')[0].toUpperCase() });
   if (!url) return letter();
@@ -49,6 +52,7 @@ function drawList(force) {
   if (!friends.length) return box.replaceChildren(el('div', { class: 'fr-empty', text: 'no friends yet - look someone up on the right :3' }));
   const rowFor = f => {
     const st = f.activity ? 'playing' : f.online ? 'online' : 'offline';
+    // their game lets friends join (SPEC-profile.md): "In joinable game" + a join button
     const joinable = !!(f.activity?.joinable && f.activity.joinCode);
     const act = joinable
       ? el('div', { class: 'fr-act play', title: f.activity.state || '' }, 'In joinable game · ', el('b', { text: f.activity.name }))
@@ -71,13 +75,15 @@ function drawList(force) {
     btn.onclick = () => sendInvite(f.username, btn);
     return el('div', { class: 'fr-line' }, row, join, btn);
   };
+  // online (playing counts as online) first, then offline - each under a header with a count
   const on = friends.filter(f => f.online || f.activity);
   const off = friends.filter(f => !(f.online || f.activity));
   const group = (label, list) => (list.length ? [el('div', { class: 'fr-group', text: `${label} — ${list.length}` }), ...list.map(rowFor)] : []);
   box.replaceChildren(...group('online', on), ...group('offline', off));
 }
 
-let invite = null;
+// multiplayer: while the game you're playing takes invites, every friend gets an invite button
+let invite = null; // { id, name, icon, code }
 function drawInviteBar() {
   const bar = $('#invite-bar');
   bar.hidden = !invite;
@@ -96,6 +102,7 @@ async function sendInvite(name, btn) {
   }
   setTimeout(() => { btn.disabled = false; btn.textContent = 'invite'; }, 3000);
 }
+// join a friend whose game lets friends join (the launcher installs / opens the game, or shows its page)
 async function joinFriend(name, btn) {
   btn.disabled = true;
   try {

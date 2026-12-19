@@ -1,9 +1,13 @@
 'use strict';
 /* global hf */
+// The "achievement unlocked" popups: a click-through window at the bottom centre of the
+// screen (over games too). Up to 3 stack at once - newest at the bottom, older ones slide
+// up - each fades out on its own timer; more than 3 wait their turn. Tells the launcher
+// when the last one is gone so the window can hide.
 const stage = document.getElementById('stage');
 const MAX = 3, CARD = 104, GAP = 10;
 const queue = [];
-const shown = [];
+const shown = []; // cards on screen, oldest first
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -12,6 +16,7 @@ function el(tag, cls, text) {
   return n;
 }
 
+// newest at the bottom, the rest stacked above it
 function layout() {
   const live = shown.filter(c => !c.leaving);
   live.forEach((c, i) => { c.el.style.bottom = `${(live.length - 1 - i) * (CARD + GAP)}px`; });
@@ -55,8 +60,8 @@ function show(a) {
 function leave(c) {
   if (c.leaving) return;
   c.leaving = true;
-  c.el.classList.add('out');
-  layout();
+  c.el.classList.add('out'); // fades out where it is
+  layout();                  // the others close the gap
   setTimeout(() => {
     c.el.remove();
     shown.splice(shown.indexOf(c), 1);
@@ -69,6 +74,7 @@ function next() {
   if (!shown.length && !queue.length) hf.achDone().catch(() => {});
 }
 
+// a burst of little gold sparks around a rare one
 function sparkle(card) {
   for (let i = 0; i < 18; i++) {
     const s = el('span', 'spark');

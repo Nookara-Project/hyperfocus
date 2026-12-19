@@ -1,3 +1,4 @@
+/* people window: search + friend requests + profiles */
 .people { width: 580px; max-width: 100%; max-height: calc(100vh - 140px); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pp-search { display: flex; gap: 6px; }
 .pp-search-in { flex: 1; min-width: 0; }
@@ -34,12 +35,14 @@
 .pp-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .pp-badge { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--gray); font-size: 12px; }
 .pp-badge img { width: 18px; height: 18px; object-fit: contain; }
+/* achievements on profiles */
 .pp-achs { display: flex; flex-direction: column; gap: 4px; }
 .pp-ach { display: flex; align-items: center; gap: 8px; padding: 3px; border: 1px solid transparent; }
 .pp-ach.rare { border-color: #f9e2af; box-shadow: 0 0 8px #f9e2af55; }
 .pp-ach.rare b { color: #f9e2af; }
 .pp-ach-none { width: 30px; height: 30px; display: grid; place-items: center; }
 .pp-ach-t { display: flex; flex-direction: column; min-width: 0; font-size: 12px; }
+/* badges: icons after the name; hover = name + description (opens below - the name is near the top) */
 .pp-vbadges { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; vertical-align: middle; }
 .pp-vbadge { position: relative; display: inline-flex; width: 18px; height: 18px; }
 .pp-vbadge img { width: 18px; height: 18px; object-fit: contain; }
@@ -48,6 +51,7 @@
   font-size: 11px; line-height: 1.35; color: var(--lightbrown); white-space: normal; pointer-events: none; opacity: 0; transition: opacity .12s; }
 .pp-vtip b { display: block; color: #fff; font-size: 12px; margin-bottom: 1px; }
 .pp-vbadge:hover .pp-vtip, .pp-vbadge:focus .pp-vtip { opacity: 1; }
+/* games + their achievements (one box per game; the bar opens the list) */
 .pp-gamebox { border: 1px solid var(--gray); padding: 5px 6px; }
 .pp-gamebox.playing { border-color: var(--st-playing, #a6e3a1); }
 .pp-achbar { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 5px; padding: 3px 6px; border: 1px solid var(--gray); background: transparent; color: var(--lightbrown); font: inherit; font-size: 11px; cursor: pointer; }

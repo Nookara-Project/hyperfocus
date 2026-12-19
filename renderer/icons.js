@@ -29,7 +29,7 @@
     pause: sv('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>'),
     spinner: sv('<circle cx="12" cy="12" r="9" opacity=".25"/><path d="M21 12a9 9 0 0 0-9-9"/>', 'class="spin"'),
     lock: sv('<rect x="6" y="10.5" width="12" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>'),
-    windows: sv('<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>'),
+    windows: sv('<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>'), // (four panes, not the logo - "Windows only" tag)
     grid: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg>',
     trailer: sv('<path d="M7.5 4.8v14.4L19.2 12z" fill="currentColor"/>'),
     video: sv('<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10.5 9.5v5l4-2.5z" fill="currentColor"/>'),
@@ -61,6 +61,7 @@
     idcard: sv('<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.5 1.7-2.2 3-2.2s2.4.7 3 2.2M14.5 10h3.5M14.5 13.5h3.5"/>'),
     warn: sv('<path d="M12 4 21 19.5H3z"/><path d="M12 10v4.2"/>' + dot(12, 16.9, 1)),
     flask: sv('<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094M8.5 2h7"/>'),
+    // the store + library
     heart: sv('<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>'),
     bookmark: sv('<path d="M18.5 20.5 12 16.5l-6.5 4V5A1.5 1.5 0 0 1 7 3.5h10A1.5 1.5 0 0 1 18.5 5z"/>'),
     bookmarkCheck: sv('<path d="M18.5 20.5 12 16.5l-6.5 4V5A1.5 1.5 0 0 1 7 3.5h10A1.5 1.5 0 0 1 18.5 5z"/><path d="m9 9.5 2 2 4-4"/>'),
@@ -77,6 +78,9 @@
     bell: sv('<path d="M6 8.5a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5h-17S6 15 6 8.5"/><path d="M10.3 20.5a2 2 0 0 0 3.4 0"/>'),
     activity: sv('<path d="M21.5 12h-4l-3 8.5-5-17-3 8.5h-4"/>'),
     drive: sv('<path d="M21.5 12.5h-19M5.6 5.4 2.5 12.5v5A1.5 1.5 0 0 0 4 19h16a1.5 1.5 0 0 0 1.5-1.5v-5l-3.1-7.1A1.5 1.5 0 0 0 17 4.5H7a1.5 1.5 0 0 0-1.4.9z"/>' + dot(6.5, 15.8, 1) + dot(10, 15.8, 1)),
+    // the Nookara mark (nookara.cc/assets/logo.svg): three stacked square bars, full colour (not a stroke icon).
+    // The top bar follows the account accent (--vl) like Nookara's own Logo.jsx: base.css colours the vlm-* classes,
+    // the fill attributes are only the fallback. Inside a .btn the bars take the button's text colour (base.css).
     hyperfocusLogo: '<svg class="hf-logo" viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true"><rect x="5" y="5" width="10" height="10" fill="currentColor"/><rect x="49" y="5" width="10" height="10" fill="currentColor"/><rect x="5" y="16" width="10" height="10" fill="currentColor"/><rect x="49" y="16" width="10" height="10" fill="currentColor"/><rect x="5" y="27" width="10" height="10" fill="#9d8ad1"/><rect x="16" y="27" width="10" height="10" fill="#9d8ad1"/><rect x="27" y="27" width="10" height="10" fill="#9d8ad1"/><rect x="38" y="27" width="10" height="10" fill="#9d8ad1"/><rect x="49" y="27" width="10" height="10" fill="#9d8ad1"/><rect x="5" y="38" width="10" height="10" fill="currentColor"/><rect x="49" y="38" width="10" height="10" fill="currentColor"/><rect x="5" y="49" width="10" height="10" fill="currentColor"/><rect x="49" y="49" width="10" height="10" fill="currentColor"/></svg>',
     veloraLogo: '<svg class="vl-logo" viewBox="0 0 100 100" aria-hidden="true">'
       + '<rect class="vlm-a" x="20" y="20" width="60" height="16" fill="#9d8ad1"/>'
@@ -84,6 +88,7 @@
       + '<rect class="vlm-c" x="20" y="64" width="60" height="16" fill="#8a8a92" fill-opacity="0.5"/></svg>',
     newspaper: sv('<path d="M5.5 4.5h11v15h-11A1.5 1.5 0 0 1 4 18V6a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M16.5 8.5h3V18a1.5 1.5 0 0 1-3 0M7.5 8h6M7.5 11.5h6M7.5 15h4"/>'),
     controller: sv('<path d="M7.2 7h9.6a4.2 4.2 0 0 1 4.1 3.4l.9 4.8a2.6 2.6 0 0 1-4.5 2.2L15.6 15.5H8.4l-1.7 1.9a2.6 2.6 0 0 1-4.5-2.2l.9-4.8A4.2 4.2 0 0 1 7.2 7z"/><path d="M7.5 10.2v3M6 11.7h3"/>' + dot(15.6, 10.6, 0.9) + dot(17.6, 12.6, 0.9)),
+    // profiles + friends (1.3.33)
     globe: sv('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>'),
     logIn: sv('<path d="M14.5 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-4M10 16.5l4.5-4.5L10 7.5M14.5 12H4"/>'),
     messageSquare: sv('<path d="M20.5 15a1.5 1.5 0 0 1-1.5 1.5H8l-4.5 4V5A1.5 1.5 0 0 1 5 3.5h14A1.5 1.5 0 0 1 20.5 5z"/>'),
@@ -100,6 +105,7 @@
       instagram: sv('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/>' + dot(17.2, 6.8, 0.9)),
       twitch: sv('<path d="M5 3.5 3.5 7v12h4.5v2.5h2.5L13 19h3.5l4-4V3.5z"/><path d="M11 8v4.5M15.5 8v4.5"/>'),
       bluesky: sv('<path d="M12 11c-1.6-3.2-5.3-6.8-7.5-6.8-1.5 0-1.5 1.6-1.5 2.6 0 1.3.8 4.6 1.3 5.3 1.3 2 3.8 1.9 5.2 1.6-2.7.6-4.6 2.3-2.6 4.4 2.6 2.7 4.3-.4 5.1-2.6.8 2.2 2.5 5.3 5.1 2.6 2-2.1.1-3.8-2.6-4.4 1.4.3 3.9.4 5.2-1.6.5-.7 1.3-4 1.3-5.3 0-1 0-2.6-1.5-2.6-2.2 0-5.9 3.6-7.5 6.8z"/>'),
+      // Fluxer's two waves, without the circle (like discord above)
       fluxer: sv('<path stroke-width="2.3" d="M4.5 10.6C5.2 8.4 6.5 7.3 8.1 7.3c2.6 0 3.9 3.3 6.9 3.3 2 0 3.6-1.3 4.5-3.3M4.5 17.1c.7-2.2 2-3.3 3.6-3.3 2.6 0 3.9 3.3 6.9 3.3 2 0 3.6-1.3 4.5-3.3"/>'),
       velora: sv('<path d="M5 5.5 12 19l7-13.5"/><path d="M18.5 15.5v4M16.5 17.5h4"/>'),
       kofi: sv('<path d="M4.5 8h12v6a4.5 4.5 0 0 1-4.5 4.5H9A4.5 4.5 0 0 1 4.5 14z"/><path d="M16.5 9.5h1.5a2.5 2.5 0 0 1 0 5h-1.5"/><path d="M10.5 15s-2.5-1.6-2.5-3.1c0-.9 1.2-1.5 2.5-.4 1.3-1.1 2.5-.5 2.5.4 0 1.5-2.5 3.1-2.5 3.1z"/>'),
@@ -111,6 +117,8 @@
   window.ICONS.social.web = window.ICONS.social.website;
 })();
 
+// Nookara accent colour for every window (the launcher window saves it from your Nookara account,
+// app.js applyVeloraAccent) - the other windows pick it up here, and follow along when it changes.
 (function () {
   function apply(hex) {
     if (!/^#[0-9a-f]{6}$/i.test(String(hex || ''))) return;
@@ -121,10 +129,11 @@
     st.setProperty('--vl-glow', 'rgba(' + r + ', ' + g + ', ' + b + ', .35)');
     st.setProperty('--vl-ink', (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#16141c' : '#ffffff');
   }
-  try { apply(localStorage.getItem('hf-vl-accent')); } catch (e) {  }
+  try { apply(localStorage.getItem('hf-vl-accent')); } catch (e) { /* fine */ }
   window.addEventListener('storage', function (e) { if (e.key === 'hf-vl-accent') apply(e.newValue); });
 })();
 
+// Settings > Animations (saved by the launcher window as hf-anim)
 (function () {
   var root = document.documentElement;
   function animOff() { try { return localStorage.getItem('hf-anim') === 'off'; } catch (e) { return false; } }

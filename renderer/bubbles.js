@@ -5,7 +5,7 @@
 // mouse, and does nothing while the window is hidden. window.cursorTrail.set(false)
 // turns it off (Settings > look & sound).
 (() => {
-  const COLOURS = ['#a6f', '#60f', '#60f', '#a6f'];
+  const COLOURS = ['#a6f', '#60f', '#60f', '#a6f']; // top, right, bottom, left edges
   const MAX = 66;
   const layer = document.createElement('div');
   layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden;';
@@ -25,7 +25,7 @@
   let x = -99, y = -99, ox = x, oy = y, holding = null;
   addEventListener('mousemove', e => { x = e.clientX; y = e.clientY; }, { passive: true });
   addEventListener('mousedown', () => {
-    const splash = () => { ox = oy = -1; holding = setTimeout(splash, 100); };
+    const splash = () => { ox = oy = -1; holding = setTimeout(splash, 100); }; // keeps spawning while held
     clearTimeout(holding);
     splash();
   });

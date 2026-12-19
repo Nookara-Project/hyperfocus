@@ -1,5 +1,11 @@
+/* Hyperfocus 1.3.33: the FRIENDS tab (friends-tab.js) + the profile tab (profile-tab.js) + their header tabs.
+   Steam's profile / friends pages in the Nookara look: thin borders, square corners everywhere (pictures too), top-lit
+   boxes, the account's accent (--vl) for highlights, the star pattern for any missing picture - never a gradient.
+   Shared pieces come from store.css (.st-q, .st-back, .chip, .sc-own, .sp-facts, .art-none, .sk, .st-empty) and
+   style.css (.gv-box, .gv-h, .gv-ht, .aw-bar, .aw-more, .board-empty). */
 :root { --st-c: var(--st-offline); }
 
+/* ── the header tabs: FRIENDS (icon) and you ─────────────────────────────── */
 .mt-n { width: 16px; height: 16px; flex: none; display: inline-grid; place-items: center; color: #85858e; transition: color .15s; }
 .mt-n svg { width: 16px; height: 16px; display: block; }
 .mtab.on .mt-n { color: inherit; }
@@ -10,6 +16,7 @@
 .mtab.on .mt-pfp { box-shadow: 0 0 0 1px var(--vl), 0 0 10px var(--vl-glow); }
 .mt-uname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="profile"] { display: none; }
+/* narrow windows: tighter tabs, the brand word goes, the account pill keeps just its picture (your name is on your tab) */
 @media (max-width: 1180px) {
   .mtab { padding: 0 13px; letter-spacing: .12em; }
   #brand { padding-right: 12px; }
@@ -22,6 +29,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
   .mt-uname { max-width: 96px; }
 }
 
+/* ── the two tab areas (same frame as the store) ───────────────────────────── */
 .pv { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--vl-surface); border: 1px solid var(--vl-border); }
 .pv[hidden] { display: none; }
 .pv-top { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--vl-box); border-bottom: 1px solid var(--vl-border); }
@@ -35,6 +43,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 #pf-crumb b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
 #pf-back + #pf-crumb { margin-left: 2px; }
 
+/* buttons on profiles + friend rows: square, icon + label (ic = icon only) */
 .pv-btn {
   height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 13px; white-space: nowrap;
   border: 1px solid var(--vl-border-2); background: var(--vl-surface-2); color: var(--darkbrown); font-size: 12.5px; font-weight: 600;
@@ -52,14 +61,18 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pv-btn.on { color: var(--vl); border-color: var(--vl); background: var(--vl-dim); }
 .pv-btn.wide { width: 100%; }
 
+/* pictures without a picture: the first letter on a flat square */
 .pic-letter { display: grid; place-items: center; background: var(--vl-surface-3); color: var(--lightbrown); font-weight: 800; }
 .pic-none { display: grid; place-items: center; background: var(--vl-bg); color: #6b6b74; }
 .pic-none svg { width: 55%; height: 55%; display: block; }
 
+/* ══ PROFILE ═══════════════════════════════════════════════════════════════════════════════════ */
+/* banner: their picture, else the star pattern; a thin bar in their colour underneath */
 .pf-banner { --pc: var(--vl); position: relative; height: clamp(150px, 24vh, 220px); overflow: hidden; background: var(--vl-bg); border-bottom: 2px solid var(--pc); }
 .pf-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; animation: sp-hero .9s var(--vl-ease) both; }
 .pf-stars { position: absolute; inset: 0; background: var(--vl-bg) url("../assets/stars.svg") repeat; opacity: .55; }
 
+/* picture + name + actions, the picture half over the banner */
 .pf-id { position: relative; display: flex; align-items: flex-start; gap: 20px; padding: 0 24px; margin-top: -58px; }
 .pf-ava { --st-c: var(--st-offline); position: relative; z-index: 1; width: 132px; height: 132px; flex: none; padding: 4px; background: var(--vl-surface); border: 2px solid var(--st-c); box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
 .pf-ava.st-online { --st-c: var(--st-online); }
@@ -79,6 +92,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-bdg-none svg { width: 18px; height: 18px; display: block; }
 .pf-acts { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding-top: 72px; max-width: 46%; }
 
+/* the two columns */
 .pf-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; padding: 22px 24px 32px; }
 .pf-body.one { grid-template-columns: minmax(0, 1fr); }
 .pf-main { min-width: 0; display: flex; flex-direction: column; gap: 24px; }
@@ -89,6 +103,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-h-n { font-size: 12px; font-weight: 700; color: #6b6b74; font-variant-numeric: tabular-nums; }
 .pf-more { border: 1px solid var(--vl-border); border-top: 0; }
 
+/* about */
 .pf-about { padding: 14px 16px; background: var(--vl-surface-2); border: 1px solid var(--vl-border); border-left: 3px solid var(--vl-border-2); }
 .pf-bio { font-size: 13.5px; line-height: 1.6; color: #d4d4d8; overflow-wrap: anywhere; user-select: text; }
 .pf-bio.muted { color: #85858e; }
@@ -101,6 +116,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-link-i svg { width: 15px; height: 15px; display: block; }
 .pf-link-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* most played: cover | name, hours, achievement progress */
 .pf-rgs { display: flex; flex-direction: column; gap: 8px; }
 .pf-rg {
   display: grid; grid-template-columns: 196px minmax(0, 1fr); width: 100%; padding: 0; text-align: left; overflow: hidden;
@@ -136,6 +152,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-ach-ii { width: 100%; height: 100%; object-fit: cover; display: grid; }
 .pf-ach-ii.pic-none svg { width: 14px; height: 14px; }
 
+/* the Games grid */
 .pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
 .pf-tile {
   position: relative; display: flex; flex-direction: column; padding: 0; text-align: left; overflow: hidden;
@@ -156,6 +173,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-none { padding: 36px 20px; }
 .pf-none-go { margin-top: 8px; height: 32px; display: inline-flex; align-items: center; gap: 8px; }
 
+/* side: status */
 .pf-status .box-h { color: #85858e; }
 .pf-status.st-online .box-h, .pf-status.st-online .bh-ico { color: var(--online); }
 .pf-status.st-playing .box-h, .pf-status.st-playing .bh-ico { color: var(--vl); }
@@ -178,8 +196,10 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-q-ico { display: grid; flex: none; margin-top: 2px; color: #85858e; }
 .pf-q-ico svg { width: 14px; height: 14px; display: block; }
 
+/* side: overview facts (store.css .sp-facts) */
 .pf-facts .sf-k span { display: grid; }
 
+/* side: friends */
 .pf-frs { display: flex; flex-direction: column; padding: 5px; }
 .pf-fr { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; background: transparent; color: inherit; text-align: left; transition: background .12s; }
 .pf-fr:hover { background: var(--vl-surface-3); }
@@ -195,6 +215,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-note { display: flex; align-items: flex-start; gap: 8px; margin: 10px 10px 0; padding: 8px 10px; font-size: 12px; line-height: 1.45; color: #c4c4ca; background: var(--vl-dim); border-left: 2px solid var(--vl); }
 .pf-friends .aw-more { margin-top: 0; }
 
+/* private / not found / loading */
 .pf-private { max-width: 560px; width: 100%; justify-self: center; }
 .pf-empty { padding-top: 70px; }
 .pf-empty-acts { display: flex; gap: 8px; margin-top: 8px; }
@@ -206,6 +227,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .pf-sk-box { height: 120px; border: 1px solid var(--vl-border); }
 .pf-sk-box.tall { height: 260px; }
 
+/* narrow windows / a narrow view */
 @container (max-width: 820px) {
   .pf-body { grid-template-columns: minmax(0, 1fr); }
   .pf-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
@@ -223,6 +245,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
   .pf-ach-ics { grid-column: 1 / -1; }
 }
 
+/* ══ FRIENDS ═══════════════════════════════════════════════════════════════════════════════════ */
 .fv-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; padding: 14px 18px 28px; }
 .fv-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .fv-side { min-width: 0; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 14px; }
@@ -261,6 +284,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .fv-sk.small { height: 40px; margin: 10px; }
 .fv-go { margin-top: 8px; height: 32px; display: inline-flex; align-items: center; gap: 8px; }
 .fv-go .btn-ico.vl-mark svg { width: 22px; height: 22px; margin: -3px -2px; }
+/* side */
 .fv-add { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .fv-add-row { display: flex; gap: 6px; }
 .fv-add-row .field { min-width: 0; height: 32px; }
@@ -275,6 +299,7 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 .fv-req-pic { width: 28px; height: 28px; flex: none; object-fit: cover; font-size: 12px; }
 .fv-sm { height: 26px; padding: 0 9px; font-size: 12px; }
 .fv-req-st { font-size: 11.5px; color: #85858e; white-space: nowrap; }
+/* narrow: one column (requests first - they want an answer), the buttons lose their words */
 @container (max-width: 820px) {
   .fv-body { grid-template-columns: minmax(0, 1fr); }
   .fv-side { position: static; order: -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
@@ -286,5 +311,6 @@ body.offline-mode .mtab[data-tab="friends"], body.offline-mode .mtab[data-tab="p
 }
 #people-menu { position: fixed; z-index: 60; }
 
+/* console mode: rows a touch bigger from the couch */
 body.console-mode .fv-row { min-height: 72px; }
 body.console-mode .fv-t b { font-size: 15px; }

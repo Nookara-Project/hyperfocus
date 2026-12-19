@@ -6,9 +6,11 @@
 <title>Hyperfocus Voice HUD</title>
 <link rel="stylesheet" href="base.css">
 <style>
+  /* over the game, slightly see-through, never catches the mouse */
   html, body { background: transparent; cursor: default; }
   #hud { position: fixed; top: 0; left: 0; display: flex; flex-direction: column; gap: 7px; padding: 8px; opacity: .85; }
   .hu { display: flex; align-items: center; gap: 8px; }
+  /* the box around the picture grows with how loud they are (box-shadow spread) */
   .hu .pic { position: relative; width: 32px; height: 32px; flex: none; border-radius: 0; transition: box-shadow 60ms linear; }
   .hu .pic .pfp { width: 32px; height: 32px; border-radius: 0; }
   .hu .nm {

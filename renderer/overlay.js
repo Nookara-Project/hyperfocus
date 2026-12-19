@@ -1,5 +1,7 @@
 'use strict';
 /* global hf, ICONS, MailUI */
+// In-game overlay: pfp + name, clock, what's running + playtime, friends, and
+// the shared vMail UI. Only reachable (hotkey) while a launched app is running.
 
 const $ = s => document.querySelector(s);
 function h(tag, props = {}, ...kids) {
@@ -23,6 +25,7 @@ function pic(url, name, size, cls = 'pfp') {
   img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
   return img;
 }
+// Nookara accent colors are user-set: only ever use a plain hex color
 const safeColor = c => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '');
 function fmtPlaytime(s) {
   s = Math.floor(s);
@@ -77,7 +80,8 @@ function tickGame() {
   const verb = a.type === 'Game' ? 'played' : 'used';
   el.textContent = `${sess ? `${fmtClock((Date.now() - sess.start) / 1000)} this session · ` : ''}${fmtPlaytime(total)} ${verb} total`;
 }
-const achStatsOv = {};
+// ── the running game's achievements (unlock dates + how many players have each) ──
+const achStatsOv = {}; // appId -> { at, sig, data }
 function renderAch() {
   const a = currentApp();
   const defs = a?.achievements && typeof a.achievements === 'object' && !Array.isArray(a.achievements) ? a.achievements : null;
@@ -97,12 +101,13 @@ function renderAch() {
   if (keys.ach === key) return;
   keys.ach = key;
   const got = list.filter(x => have[x.id]).length;
-  const perfect = got === list.length;
+  const perfect = got === list.length; // every achievement unlocked
   $('#w-ach').classList.toggle('perfect', perfect);
   $('#ov-ach-h').textContent = perfect ? `★ Perfect Game · ${got} / ${list.length}` : `achievements · ${got} / ${list.length}`;
   $('#ov-ach-bar').style.width = `${Math.round(got / list.length * 100)}%`;
-  const order = new Map(list.map((x, i) => [x.id, i]));
+  const order = new Map(list.map((x, i) => [x.id, i])); // their order in apps.json / the community site
   list.sort((x, y) => {
+    // hidden ones you haven't earned always last; then most-unlocked (by players) first; ties keep the JSON order
     const hx = x.hidden && !have[x.id] ? 1 : 0, hy = y.hidden && !have[y.id] ? 1 : 0;
     return hx - hy || (st?.achievements?.[y.id]?.percent || 0) - (st?.achievements?.[x.id]?.percent || 0)
       || order.get(x.id) - order.get(y.id);
@@ -133,6 +138,8 @@ function renderFriends() {
   if (social.needsRelogin) return box.replaceChildren(h('div', { class: 'ov-empty', text: 'log in again in the launcher to see friends' }));
   const friends = social.friends || [];
   if (!friends.length) return box.replaceChildren(h('div', { class: 'ov-empty', text: 'no friends added yet' }));
+  // click a friend = their profile; the envelope = message them. When the
+  // current game accepts invites, show a dedicated invite action here too.
   const canJoin = f => !!(f.activity?.joinable && f.activity.joinCode);
   const rowFor = f => h('div', { class: 'fr-line' },
     h('button', { class: 'fr' + (f.online ? '' : ' off'), title: `view ${f.username}'s profile`, onclick: () => showProfile(f.username) },
@@ -140,6 +147,7 @@ function renderFriends() {
       h('div', { class: 'fr-text' }, h('b', { text: f.username, style: safeColor(f.color) ? `color:${safeColor(f.color)}` : null }),
         f.activity ? h('div', { class: 'fr-act', text: canJoin(f) ? `in joinable game · ${f.activity.name}` : `${f.activity.type === 'Game' ? 'playing' : 'using'} ${f.activity.name}${f.activity.state ? ` · ${f.activity.state}` : ''}` }) : null),
       h('span', { class: 'dot' + (f.online ? ' on' : '') + (f.activity ? ' play' : '') })),
+    // friend's game accepts joins: same flow as the launcher's Friends tab
     canJoin(f) ? h('button', {
       class: 'fr-msg fr-game-invite fr-join', title: `join ${f.username} in ${f.activity.name}`,
       text: 'join', onclick: async ev => {
@@ -161,6 +169,7 @@ function renderFriends() {
       },
     }) : null,
     h('button', { class: 'fr-msg', title: `message ${f.username}`, html: ICONS.mail, onclick: () => { showMessages(); ui.compose(f.username); } }));
+  // online (playing counts as online) first, joinable games on top (stable sort), then offline
   const on = friends.filter(f => f.online || f.activity).sort((a, b) => canJoin(b) - canJoin(a));
   const off = friends.filter(f => !(f.online || f.activity));
   const group = (label, list) => (list.length ? [h('div', { class: 'fr-group', text: `${label} — ${list.length}` }), ...list.map(rowFor)] : []);
@@ -169,6 +178,7 @@ function renderFriends() {
   $('#ov-open-msgs').innerHTML = `${ICONS.mail}<span>messages</span>${n ? `<span class="count">${n}</span>` : ''}`;
 }
 
+// a friend's profile in its own widget (the same view as the launcher's people window)
 function showProfile(name) {
   $('#w-profile').hidden = false;
   ProfileUI.renderProfile($('#ov-profile'), name);
@@ -179,11 +189,13 @@ function showMessages(mailId) {
   if (mailId) ui.openMail(mailId, { reply: true });
 }
 
+// ── draggable widgets (positions remembered per widget) ──────────────────────
 const POS_KEY = 'hf-overlay-widgets';
 function loadPositions() {
   try { return JSON.parse(localStorage.getItem(POS_KEY) || '{}'); } catch { return {}; }
 }
 function place(w, pos) {
+  // keep at least the header on screen, even if the resolution changed
   const x = Math.min(Math.max(0, pos.x), window.innerWidth - 80);
   const y = Math.min(Math.max(0, pos.y), window.innerHeight - 30);
   Object.assign(w.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto', transform: 'none' });
@@ -230,6 +242,7 @@ $('#ov-pop').innerHTML = `${ICONS.external}<span>pop out messages</span>`;
 $('#ov-pop').onclick = () => hf.openMessages();
 $('#ov-launcher').innerHTML = `${ICONS.gear}<span>open launcher</span>`;
 $('#ov-launcher').onclick = () => { hf.overlayHide(); hf.focusLauncher(); };
+// "close game": ends the running game (two presses, so it can't happen by accident)
 let endArmed = 0;
 function drawEndGame() {
   const a = currentApp();
@@ -246,12 +259,14 @@ $('#ov-endgame').onclick = () => {
   drawEndGame();
   setTimeout(drawEndGame, 3050);
 };
+// controller B = close the overlay (gamepad.js calls this)
 window.padBack = () => { hf.overlayHide(); return true; };
-window.padStartActive = true;
+window.padStartActive = true; // opened with a controller? show the selector right away
 $('#ov-close').innerHTML = `${ICONS.close}<span>close overlay</span>`;
 $('#ov-close').onclick = () => hf.overlayHide();
 document.addEventListener('keydown', e => { if (e.key === 'Escape') hf.overlayHide(); });
 
+// ── now playing: Spotify, a browser tab... whatever Windows' media controls see ──
 let nowPlaying = { active: false };
 const fmtTime = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const MEDIA_APPS = [['spotify', 'Spotify'], ['msedge', 'Edge'], ['chrome', 'Chrome'], ['firefox', 'Firefox'], ['zen', 'Zen'], ['opera', 'Opera'], ['brave', 'Brave']];
@@ -277,7 +292,7 @@ function tickMedia() {
 function renderMedia() {
   const m = nowPlaying;
   const w = $('#w-media');
-  w.hidden = !m.active || !(m.title || m.artist);
+  w.hidden = !m.active || !(m.title || m.artist); // nothing playing: no widget
   if (w.hidden) return;
   $('#mm-app').textContent = mediaAppName(m.app);
   $('#mm-title').textContent = m.title || 'unknown song';
@@ -303,7 +318,7 @@ function renderMedia() {
 }
 function mediaCmd(cmd) {
   hf.mediaCmd(cmd).catch(() => {});
-  if (cmd === 'playpause' && nowPlaying.active) {
+  if (cmd === 'playpause' && nowPlaying.active) { // flip the button right away, Windows catches up a moment later
     const pos = mediaPosition();
     nowPlaying = { ...nowPlaying, status: nowPlaying.status === 'Playing' ? 'Paused' : 'Playing', position: pos, updatedAt: Date.now() };
     renderMedia();
@@ -322,7 +337,7 @@ setInterval(tickMedia, 500);
 hf.on('overlay', d => {
   if (!d.open) return;
   $('#ov-hint').textContent = `${String(d.hotkey || 'Shift+Tab').toLowerCase()} or esc to close`;
-  applyPositions();
+  applyPositions(); // may be on a different monitor than last time
   if (d.mailId) showMessages(d.mailId);
   else if (ui && !$('#w-msgs').hidden) ui.refresh();
   tickClock();
@@ -340,6 +355,6 @@ hf.on('gameInvite', v => { invite = v || null; renderFriends(); });
 hf.getState().then(s => { S = s; renderUser(); renderGame(); renderAch(); drawEndGame(); });
 hf.social().then(s => { social = s; renderFriends(); }).catch(() => {});
 hf.inviteState().then(v => { invite = v || null; renderFriends(); }).catch(() => {});
-VoiceUI.mount($('#voice-root'));
+VoiceUI.mount($('#voice-root')); // same panel as the launcher's voice chat box
 tickClock();
 setInterval(() => { tickClock(); tickGame(); }, 1000);

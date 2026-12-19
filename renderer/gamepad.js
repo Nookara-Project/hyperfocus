@@ -27,24 +27,25 @@
   function sound(name) {
     const base = SOUNDS[name];
     if (!base) return;
-    const a = base.cloneNode();
+    const a = base.cloneNode(); // clones can overlap (fast scrolling)
     a.volume = 0.6;
     a.play().catch(() => {});
   }
 
+  // everything the selector can land on
   const TARGETS = [
     'button', 'a[href]', 'input:not([type=hidden])', 'select', 'textarea',
-    '#shot-strip > button', '.tr-video', '.sp-video',
-    'label.opt',
+    '#shot-strip > button', '.tr-video', '.sp-video', // (A on a trailer = play / pause; the game view's posts + chips are buttons)
+    'label.opt', // a whole settings row (checkbox/radio + its text) - bigger than the box itself
   ].join(',');
 
   const cursor = document.createElement('div');
   cursor.id = 'pad-cursor';
   document.body.append(cursor);
 
-  let current = null;
-  let currentKey = null;
-  let active = false;
+  let current = null;      // the element the selector is on
+  let currentKey = null;   // how to find it again after a re-render
+  let active = false;      // controller mode (selector shown)
 
   const visible = el => {
     if (!el.isConnected || el.closest('[hidden]') || el.disabled) return false;
@@ -52,6 +53,7 @@
     if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) return false;
     return typeof el.checkVisibility === 'function' ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true;
   };
+  // dialogs and open menus trap the selector inside them
   function scope() {
     const modals = [...document.querySelectorAll('.modal-back[data-id]')];
     if (modals.length) return modals[modals.length - 1];
@@ -71,6 +73,7 @@
     const [cls, id] = currentKey.split('|');
     return document.querySelector(`.${CSS.escape(cls)}[data-id="${CSS.escape(id)}"]`);
   }
+  // where to start: the selected game, then Play, then anything
   function defaultTarget() {
     const list = candidates();
     return list.find(el => el.matches('.lib-row.active, .lib-card.active'))
@@ -83,12 +86,14 @@
     current = el;
     currentKey = keyOf(el);
     el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    if (el.classList.contains('lib-row')) el.dispatchEvent(new MouseEvent('mouseenter'));
+    if (el.classList.contains('lib-row')) el.dispatchEvent(new MouseEvent('mouseenter')); // its info card
     if (!silent) sound('focus');
     place();
   }
   function place() {
     if (!active || !current) { cursor.classList.remove('on'); return; }
+    // console mode zooms the whole page (CSS zoom on <html>): rects come back zoomed,
+    // but the cursor's own px get zoomed too - so divide them back out
     const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
     const r = current.getBoundingClientRect();
     cursor.style.transform = `translate(${r.left / z - 4}px, ${r.top / z - 4}px)`;
@@ -108,6 +113,7 @@
     return false;
   }
 
+  // nearest candidate in a direction: distance along it + a penalty for being off to the side
   function move(dx, dy) {
     if (!ensureCurrent()) return sound('fail');
     const from = current.getBoundingClientRect();
@@ -117,6 +123,7 @@
       if (el === current || current.contains(el) || el.contains(current)) continue;
       const r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      // edges, so wide/tall neighbours are still "in that direction"
       const along = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : (dy > 0 ? r.top - from.bottom : from.top - r.bottom);
       const centre = dx ? (x - fx) * dx : (y - fy) * dy;
       if (centre <= 1 || along < -Math.min(from.width, from.height) / 2) continue;
@@ -146,15 +153,17 @@
     el.click();
   }
   function back() {
+    // a window can own what "back" means (the overlay: close it)
     if (typeof window.padBack === 'function') { sound('back'); window.padBack(); return; }
     const hasModal = document.querySelector('.modal-back[data-id]');
     const hasMenu = [...document.querySelectorAll('.menu')].some(m => !m.hidden);
     const libOpen = !document.getElementById('library')?.hidden;
-    const storeBack = typeof window.storeCanGoBack === 'function' && window.storeCanGoBack();
-    const profileBack = typeof window.profileCanGoBack === 'function' && window.profileCanGoBack();
+    const storeBack = typeof window.storeCanGoBack === 'function' && window.storeCanGoBack(); // a store page / category / search
+    const profileBack = typeof window.profileCanGoBack === 'function' && window.profileCanGoBack(); // a friend's profile
     if (!hasModal && !hasMenu && !libOpen && !storeBack && !profileBack) return sound('fail');
     sound('back');
     document.activeElement?.blur?.();
+    // the launcher's own Escape handling closes the top dialog / menu / grid
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   }
   function clickId(id) {
@@ -181,8 +190,10 @@
     }
   }
 
+  // ── polling ──────────────────────────────────────────────────────────────
+  // standard mapping: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 back, 9 start, 12-15 d-pad
   const REPEAT_DELAY = 380, REPEAT_EVERY = 110;
-  const held = new Map();
+  const held = new Map(); // action -> { since, last }
   let prev = {};
   let polling = false;
 
@@ -203,15 +214,16 @@
   addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) sleep(); });
 
   const inConsole = () => document.body.classList.contains('console-mode');
+  // STORE -> LIBRARY -> FRIENDS -> you -> STORE (launcher window only)
   function switchTabs() {
     if (typeof window.switchTab !== 'function' || !document.getElementById('mtabs') || document.querySelector('.modal-back[data-id]')) return sound('fail');
     sound('press');
     window.switchTab();
-    current = null;
+    current = null; // (land on the new tab's default spot)
     requestAnimationFrame(() => ensureCurrent());
   }
   function toggleConsole() {
-    if (!document.getElementById('app-list') || !window.hf?.setConsole) return sound('fail');
+    if (!document.getElementById('app-list') || !window.hf?.setConsole) return sound('fail'); // launcher window only
     sound('press');
     window.hf.setConsole(!inConsole()).catch(() => sound('fail'));
   }
@@ -220,7 +232,7 @@
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
     if (!pads.length) { polling = false; held.clear(); prev = {}; return; }
     requestAnimationFrame(tick);
-    if (!document.hasFocus()) { held.clear(); prev = {}; return; }
+    if (!document.hasFocus()) { held.clear(); prev = {}; return; } // a game has focus, not us
     const now = performance.now();
     const btn = i => pads.some(p => p.buttons[i]?.pressed);
     const axis = i => pads.reduce((v, p) => (Math.abs(p.axes[i] || 0) > Math.abs(v) ? p.axes[i] || 0 : v), 0);
@@ -229,12 +241,13 @@
       up: btn(12) || ly < -0.55, down: btn(13) || ly > 0.55, left: btn(14) || lx < -0.55, right: btn(15) || lx > 0.55,
       a: btn(0), b: btn(1), x: btn(2), y: btn(3), lb: btn(4), rb: btn(5), start: btn(9), view: btn(8),
       lt: btn(6), rt: btn(7), ls: btn(10),
+      // button 16 = guide/PS/home - XInput pads never report it here (main handles those)
       guide: pads.some(p => !isXInput(p) && p.buttons[16]?.pressed),
     };
     const any = Object.values(state).some(Boolean) || Math.abs(ry) > 0.3;
     if (state.guide && !prev.guide) window.hf?.padGuide?.().catch(() => {});
-    if (!active && inConsole()) wake();
-    if (any && !active && !state.guide) { wake(); prev = state; return; }
+    if (!active && inConsole()) wake(); // console mode: the selector is always there
+    if (any && !active && !state.guide) { wake(); prev = state; return; } // the first touch just shows the selector
     for (const [k, on] of Object.entries(state)) {
       const was = prev[k];
       if (!on) { held.delete(k); continue; }
@@ -258,19 +271,23 @@
     }
     if (Math.abs(ry) > 0.3) scrollBy(ry * 14);
     prev = state;
-    if (active) { ensureCurrent(); place(); }
+    if (active) { ensureCurrent(); place(); } // things move / re-render under us
   }
   function startPolling() { if (!polling) { polling = true; requestAnimationFrame(tick); } }
+  // Chromium names XInput pads "... (XInput STANDARD GAMEPAD)"; those are main's job
   function isXInput(p) { return /xinput/i.test(p?.id || ''); }
+  // "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)" -> a readable name
   const KNOWN = { '054c:0ce6': 'DualSense Wireless Controller', '054c:0df2': 'DualSense Edge', '054c:05c4': 'DualShock 4', '054c:09cc': 'DualShock 4',
     '057e:2009': 'Nintendo Switch Pro Controller', '057e:2006': 'Joy-Con (L)', '057e:2007': 'Joy-Con (R)', '28de:1142': 'Steam Controller', '28de:1205': 'Steam Deck' };
   function padName(id) {
+    // "... Vendor: 054c Product: 0ce6)" or "057e-2009-Pro Controller"
     const m = /Vendor:\s*([0-9a-f]{4})\s*Product:\s*([0-9a-f]{4})/i.exec(id || '') || /^([0-9a-f]{4})-([0-9a-f]{4})-/i.exec(id || '');
     const known = m && KNOWN[`${m[1].toLowerCase()}:${m[2].toLowerCase()}`];
     if (known) return known;
     const name = String(id || '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').replace(/\s*\(.*$/, '').trim();
     return name || 'Controller';
   }
+  // main shows the connected / disconnected popups (so they show up even over a game)
   addEventListener('gamepadconnected', e => {
     startPolling();
     if (!isXInput(e.gamepad)) window.hf?.padSeen?.({ key: e.gamepad.id, name: padName(e.gamepad.id), connected: true }).catch(() => {});
@@ -279,6 +296,7 @@
   addEventListener('gamepaddisconnected', e => {
     if (!isXInput(e.gamepad)) window.hf?.padSeen?.({ key: e.gamepad.id, name: padName(e.gamepad.id), connected: false }).catch(() => {});
   });
+  // the overlay (opened with a controller) shows its selector straight away
   addEventListener('focus', () => { if (window.padStartActive && [...(navigator.getGamepads?.() || [])].some(Boolean)) { wake(); startPolling(); } });
-  startPolling();
+  startPolling(); // one already plugged in before the window opened
 })();

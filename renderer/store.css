@@ -1,11 +1,18 @@
+/* Hyperfocus 1.3.33: the top bar (STORE / LIBRARY tabs), the library list, the sign-in gate, the store
+   (home, categories, search, game pages) and the new games popup. Nookara look: thin borders, square corners,
+   top-lit panels, the account's accent (--vl). Placeholders are the star pattern, never a gradient.
+   Every animation here is a CSS one, so Settings > Animations (html.no-anim) and reduced motion switch them off. */
+/* sales, Steam-style: a dark green "-20%" tag with lime text (the same pair everywhere a sale shows) */
 :root { --sale-bg: #4c6b22; --sale-ink: #beee11; --like: #f38ba8; }
 
+/* ── top bar ──────────────────────────────────────────────────────────────── */
 #hbar {
-  z-index: 5;
+  z-index: 5; /* (over the tab areas: its account menu + volume slider drop down onto them) */
   flex: none; height: 50px; display: flex; align-items: stretch; padding: 0 8px 0 14px;
   background: var(--vl-box); border: 1px solid var(--vl-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
 }
 #brand { display: flex; align-items: center; gap: 9px; padding-right: 16px; margin-right: 4px; border-right: 1px solid var(--vl-border); pointer-events: none; }
+/* the launcher's mark = the Nookara logo (icons.js ICONS.veloraLogo; its top bar follows --vl) */
 #brand .vl-mark { width: 34px; height: 34px; display: block; margin: 0 -3px; }
 #brand span { font-size: 12px; font-weight: 800; letter-spacing: .24em; color: var(--darkbrown); }
 #mtabs { position: relative; display: flex; align-items: stretch; }
@@ -18,6 +25,7 @@
 .mt-ico { display: grid; transition: color .15s; }
 .mt-ico svg { width: 16px; height: 16px; display: block; }
 .mtab.on .mt-ico { color: var(--vl); }
+/* the accent line slides to the tab you picked (app.js placeTabInk) */
 #mtab-ink { position: absolute; left: 0; bottom: -1px; height: 2px; width: 0; background: var(--vl); box-shadow: 0 0 12px var(--vl-glow); pointer-events: none; opacity: 0; }
 #mtab-ink.on { opacity: 1; transition: transform .34s var(--vl-ease), width .34s var(--vl-ease); }
 body.offline-mode .mtab[data-tab="store"] { display: none; }
@@ -27,12 +35,14 @@ body.offline-mode .mtab[data-tab="store"] { display: none; }
 #topbar { align-self: center; }
 #account-menu { z-index: 60; }
 
+/* ── the two tabs' areas ──────────────────────────────────────────────────── */
 #body { position: relative; flex: 1; min-height: 0; display: flex; }
 #lib-view { flex: 1; min-width: 0; display: flex; gap: 10px; }
 #lib-view[hidden], #store[hidden] { display: none; }
 .tab-in { animation: tab-in .34s var(--vl-ease); }
 @keyframes tab-in { from { opacity: 0; transform: translateY(6px); } }
 
+/* search boxes (library list + store) */
 .lib-q, .st-q {
   display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; cursor: text;
   background: var(--vl-bg); border: 1px solid var(--vl-border-2); transition: border-color .15s, box-shadow .15s;
@@ -45,6 +55,7 @@ body.offline-mode .mtab[data-tab="store"] { display: none; }
 .lib-q input::placeholder, .st-q input::placeholder { color: #6b6b74; }
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 
+/* ── LIBRARY: the list ────────────────────────────────────────────────────── */
 #side { width: 280px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--vl-box); border: 1px solid var(--vl-border); }
 #lib-top { flex: none; padding: 10px; border-bottom: 1px solid var(--vl-border); }
 #app-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 10px; }
@@ -83,6 +94,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; d
 .lr-st.soon { color: var(--soon); }
 .lr-st.run::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: 1px; background: var(--online); animation: lr-pulse 1.6s ease-in-out infinite; }
 @keyframes lr-pulse { 50% { opacity: .3; } }
+/* the play button that shows up on hover - same as the big Play button */
 .lr-play {
   flex: none; width: 30px; height: 30px; display: grid; place-items: center; background: var(--vl); color: var(--vl-ink);
   opacity: 0; transform: translateX(6px); pointer-events: none; transition: opacity .15s, transform .2s var(--vl-ease), filter .15s;
@@ -100,6 +112,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; d
 #lib-browse .btn-ico { color: var(--vl); }
 body.offline-mode #lib-browse { display: none; }
 
+/* empty library (over the cover) */
 #empty.lib-empty { gap: 10px; }
 #empty.lib-empty img { width: 150px; height: 150px; margin-bottom: 2px; image-rendering: auto; }
 .em-kicker { font-size: 11px; font-weight: 800; letter-spacing: .22em; color: var(--vl); }
@@ -109,6 +122,7 @@ body.offline-mode #lib-browse { display: none; }
 .em-go { margin-top: 8px; height: 36px; padding: 0 18px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
 .em-go .btn-ico svg { width: 16px; height: 16px; }
 
+/* ── signed out: the sign-in gate ─────────────────────────────────────────── */
 #frame > #login-gate { position: absolute; inset: 0; z-index: 56; display: grid; place-items: center; background: rgba(14, 14, 16, .35); }
 #frame > #login-gate[hidden] { display: none; }
 .lg-win { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
@@ -132,6 +146,7 @@ body.offline-mode #lib-browse { display: none; }
 .lg-row { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
 .lg-row .btn { height: 30px; }
 
+/* ── STORE ────────────────────────────────────────────────────────────────── */
 #store { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--vl-surface); border: 1px solid var(--vl-border); }
 #st-top { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--vl-box); border-bottom: 1px solid var(--vl-border); }
 .st-back { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 1px solid var(--vl-border-2); background: var(--vl-surface-2); color: var(--darkbrown); transition: border-color .15s, color .15s, background .15s; }
@@ -157,9 +172,11 @@ body.offline-mode #lib-browse { display: none; }
 #st-view.st-anim { animation: st-in .34s var(--vl-ease); }
 @keyframes st-in { from { opacity: 0; transform: translateY(8px); } }
 
+/* the star pattern: the placeholder for any missing picture */
 .art-none { display: block; width: 100%; height: 100%; background: var(--vl-bg) url("../assets/stars.svg") repeat; position: relative; }
 .art-none::after { content: ""; position: absolute; inset: 0; background: rgba(14, 14, 16, .72); }
 
+/* featured banner (home) */
 .feat { position: relative; display: flex; height: 330px; overflow: hidden; background: var(--vl-bg); border: 1px solid var(--vl-border); box-shadow: 0 18px 44px rgba(0, 0, 0, .35); }
 .feat-main { position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: pointer; }
 .feat-art { position: absolute; inset: 0; }
@@ -196,10 +213,12 @@ body.offline-mode #lib-browse { display: none; }
 .fp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .fp-txt b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fp-txt small { font-size: 11px; color: #77777f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* how long until the next one */
 .fp-time { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--vl); }
 .feat-pick.on .fp-time.run { animation: fp-time 8s linear forwards; }
 @keyframes fp-time { to { width: 100%; } }
 
+/* category rows */
 .st-sec { margin-top: 26px; }
 .st-sec-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .st-sec-t { padding: 0; border: 0; background: transparent; color: var(--darkbrown); font-size: 17px; font-weight: 800; letter-spacing: -.01em; transition: color .15s; }
@@ -215,6 +234,7 @@ body.offline-mode #lib-browse { display: none; }
 .st-row { display: grid; grid-auto-flow: column; grid-auto-columns: 226px; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 14px; scroll-snap-type: x mandatory; scroll-padding: 0 2px; scrollbar-width: none; }
 .st-row::-webkit-scrollbar { display: none; }
 
+/* a game card */
 .sc {
   position: relative; display: flex; flex-direction: column; padding: 0; text-align: left; scroll-snap-align: start;
   background: var(--vl-surface-2); border: 1px solid var(--vl-border); color: var(--darkbrown);
@@ -228,6 +248,7 @@ body.offline-mode #lib-browse { display: none; }
 .sc-stage, .mini-stage { padding: 2px 7px; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; color: var(--stage-ink); }
 .sc-stage.early, .mini-stage.early { background: var(--early); }
 .sc-stage.soon, .mini-stage.soon { background: var(--soon); }
+/* macOS: the "Windows only" tag (no Mac build) - a flat dark chip beside the stage tag */
 .sc-tagrow { display: inline-flex; align-items: flex-start; }
 .sc-stage.win, .mini-stage.win { display: inline-flex; align-items: center; gap: 4px; background: rgba(14, 14, 16, .88); color: var(--darkbrown); }
 .tg.win { display: inline-flex; align-items: center; gap: 4px; }
@@ -248,6 +269,7 @@ body.offline-mode #lib-browse { display: none; }
 .sc-likes.on { color: var(--like); }
 .sc-likes.on svg { fill: currentColor; }
 
+/* prices: Free / 300 credits / [-25%] 400 300 credits / Owned */
 .price { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .price b { font-weight: 800; }
 .price.free { font-weight: 700; }
@@ -262,6 +284,7 @@ body.offline-mode #lib-browse { display: none; }
 .price.big .pr-off { font-size: 15px; padding: 2px 7px; }
 .price.big .pr-cr { margin-left: -6px; font-size: 13px; }
 
+/* category / search grids */
 .st-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 4px 0 18px; }
 .st-kicker { font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: var(--vl); }
 .st-title { margin-top: 2px; font-size: 28px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
@@ -273,6 +296,7 @@ body.offline-mode #lib-browse { display: none; }
 .st-empty b { font-size: 18px; color: var(--darkbrown); }
 .st-empty .btn { margin-top: 8px; height: 30px; }
 
+/* loading: flat blocks that breathe (no shimmer gradients) */
 .sk { background: var(--vl-surface-2); animation: sk-pulse 1.4s ease-in-out infinite; }
 @keyframes sk-pulse { 50% { opacity: .45; } }
 .sk-feat { height: 330px; border: 1px solid var(--vl-border); }
@@ -283,6 +307,7 @@ body.offline-mode #lib-browse { display: none; }
 .sk-line { height: 11px; margin: 10px 10px 0; }
 .sk-line.short { width: 45%; }
 
+/* ── a game's page ────────────────────────────────────────────────────────── */
 .sp-hero { position: relative; height: 240px; margin: -16px -18px 0; overflow: hidden; border-bottom: 1px solid var(--vl-border); background: var(--vl-bg); }
 .sp-hero-art { position: absolute; inset: 0; }
 .sp-hero-art > * { width: 100%; height: 100%; object-fit: cover; display: block; animation: sp-hero .9s var(--vl-ease) both; }
@@ -294,6 +319,7 @@ body.offline-mode #lib-browse { display: none; }
 .sp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; margin-top: 18px; }
 .sp-left { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 
+/* media viewer: trailer first, then the banners */
 .sp-media { background: #000; border: 1px solid var(--vl-border); box-shadow: 0 14px 36px rgba(0, 0, 0, .35); }
 .sp-stage { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
 .sp-stage > img, .sp-stage > video, .sp-stage > .art-none { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
@@ -339,6 +365,7 @@ body.offline-mode #lib-browse { display: none; }
 .sp-beta .btn { flex: none; height: 28px; }
 .sp-bnotes { flex-basis: 100%; font-size: 12px; color: var(--lightbrown); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
+/* the info column */
 .sp-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; }
 .sp-card { display: flex; flex-direction: column; gap: 13px; padding: 16px; background: var(--vl-box); border: 1px solid var(--vl-border); border-top: 2px solid var(--vl); }
 .sp-id, .dr-id { display: flex; align-items: center; gap: 12px; }
@@ -392,6 +419,7 @@ body.offline-mode #lib-browse { display: none; }
 .sf-v.soon { color: var(--soon); }
 .sf-v.early { color: var(--early); }
 
+/* the wishlist chooser */
 #wl-menu { position: fixed; z-index: 150; width: 256px; padding: 0 0 4px; }
 .wl-h { padding: 11px 12px 4px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--darkbrown); }
 .wl-p { padding: 0 12px 8px; font-size: 12px; line-height: 1.45; color: #85858e; white-space: normal; }
@@ -401,6 +429,7 @@ body.offline-mode #lib-browse { display: none; }
 .wl-i svg { width: 15px; height: 15px; display: block; }
 .wl-on { color: var(--vl); }
 
+/* ── new games popup ──────────────────────────────────────────────────────── */
 .drops { width: 760px; max-width: calc(100vw - 80px); display: flex; flex-direction: column; min-height: 0; }
 .drops.one { width: 640px; }
 .dr-hero { position: relative; aspect-ratio: 16 / 7; overflow: hidden; background: var(--vl-bg); }
@@ -424,22 +453,29 @@ body.offline-mode #lib-browse { display: none; }
 .dr-foot .opt { padding: 0; font-size: 12.5px; color: var(--lightbrown); }
 .dr-foot .btn { height: 28px; }
 
+/* console mode: a touch bigger to read from the couch */
 body.console-mode .lib-row { height: 56px; }
 body.console-mode .lr-n { font-size: 15px; }
 body.console-mode .lib-row.active .lr-play { opacity: 1; transform: none; }
 
+/* motion off: snap the controls that only fade in on hover */
 html.no-anim .lr-play { transition: none; }
 html.no-anim .st-row { scroll-behavior: auto; }
 @media (prefers-reduced-motion: reduce) { .feat-art > * { transform: none !important; } }
 
+/* 1.3.33-beta.2: a missing description is a muted "No description"; a coming-soon game shows its date, never a price */
 .feat-desc.muted, .sp-desc.muted, .sp-short.muted, .dr-desc.muted { color: #6b6b74; }
+.price.unavail { gap: 5px; color: var(--muted, #8a8a92); font-weight: 700; }
+.price.unavail .pr-ico svg { width: 13px; height: 13px; display: block; }
 .price.soon { gap: 5px; color: var(--soon); font-weight: 700; }
 .price.soon .pr-ico svg { width: 13px; height: 13px; display: block; }
 .price.big.soon .pr-ico svg { width: 17px; height: 17px; }
+/* signed out: the account pill + settings > about carry the Nookara mark too */
 .acct .uico.vl-mark svg { width: 24px; height: 24px; }
 .about .about-mark { width: 56px; height: 56px; flex: none; display: block; }
 .menu button .vl-logo { width: 17px; height: 17px; margin: -1px; }
 
+/* the library list's "Redeem a game code" (one box for game keys + beta codes) */
 #lib-redeem {
   flex: none; display: flex; align-items: center; gap: 9px; width: 100%; height: 38px; padding: 0 12px; text-align: left;
   border: 0; border-top: 1px solid var(--vl-border); background: transparent; color: var(--lightbrown); font-size: 12.5px; font-weight: 600;

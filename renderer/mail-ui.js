@@ -13,7 +13,7 @@ window.MailUI = (() => {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = v;
-      else if (k === 'html') n.innerHTML = v;
+      else if (k === 'html') n.innerHTML = v; // icon strings only
       else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
       else n.setAttribute(k, v === true ? '' : v);
     }
@@ -37,8 +37,10 @@ window.MailUI = (() => {
   }
   const iconLabel = (icon, text) => `${ICONS[icon] || ''}<span>${text}</span>`;
   const fmtSize = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  // Nookara accent colors are user-set: only ever use a plain hex color
   const safeColor = c => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '');
 
+  // ── media embeds (Nookara uploads, or any https image/video/audio link) ───────
   const URL_RE = /(https:\/\/[^\s<>"']+)/g;
   function mediaKind(url) {
     const u = String(url).split(/[?#]/)[0].toLowerCase();
@@ -57,6 +59,7 @@ window.MailUI = (() => {
     if (kind === 'video') return h('video', { class: 'chat-video', src: url, controls: true, preload: 'metadata' });
     return h('audio', { class: 'chat-audio', src: url, controls: true, preload: 'metadata' });
   }
+  // voice chat invites (hyperfocus://voice/<room>) become a join widget, room ID hidden
   const VOICE_RE = /hyperfocus:\/\/voice\/([A-Za-z0-9_-]{1,64})/i;
   const HIDDEN_ID = '•'.repeat(10);
   function voiceInvite(room, mine) {
@@ -82,6 +85,7 @@ window.MailUI = (() => {
       join);
   }
 
+  // multiplayer game invites (hyperfocus://join/<app>[/<code>]) become a join widget too
   const GAME_RE = /hyperfocus:\/\/join\/([A-Za-z0-9._-]{1,64})(?:\/([A-Za-z0-9_-]{1,64}))?/i;
   function gameInvite(app, code, mine, from, text) {
     const game = /invited you to play (.{1,80}?)! hyperfocus:/i.exec(String(text || ''))?.[1] || 'a game';
@@ -98,6 +102,7 @@ window.MailUI = (() => {
       mine ? null : join);
   }
 
+  // Bonfire custom emojis in text (<:name:eid>, <a:name:eid> = animated) and in reactions
   const EMOJI_RE = /<(a?):(\w{1,32}):(e[0-9a-f]{10})>/g;
   const emojiImg = (anim, name, eid) => h('img', { class: 'chat-emoji', src: `https://nookara.cc/uploads/emojis/${eid}.${anim ? 'gif' : 'png'}`, alt: `:${name}:`, title: `:${name}:` });
   function appendText(node, text) {
@@ -113,6 +118,7 @@ window.MailUI = (() => {
     const m = /^<(a?):(\w{1,32}):(e[0-9a-f]{10})>$/.exec(e);
     return m ? emojiImg(m[1], m[2], m[3]) : h('span', { text: e });
   }
+  // DM call lines: Nookara stores "[Voice call] <what>" once, written by the caller - worded per viewer like Bonfire
   function callLine(body, caller, mine, other) {
     const m = /^\[Voice call\] (.+)$/.exec(String(body || '').trim());
     if (!m) return null;
@@ -124,6 +130,7 @@ window.MailUI = (() => {
     return mine ? `You ${what}` : `${caller} ${what}`;
   }
 
+  // message text with clickable links; media links are pulled out into embeds
   function renderBody(text, mine, from = '') {
     const invite = VOICE_RE.exec(String(text || ''));
     if (invite) return [voiceInvite(invite[1], mine)];
@@ -137,6 +144,7 @@ window.MailUI = (() => {
       if (kind) embeds.push(embed(part, kind));
       else body.append(link(part));
     });
+    // drop the blank lines a removed media link leaves behind
     const first = body.firstChild, last = body.lastChild;
     if (first?.nodeType === 3) first.textContent = first.textContent.replace(/^\s+/, '');
     if (last?.nodeType === 3) last.textContent = last.textContent.replace(/\s+$/, '');
@@ -147,24 +155,26 @@ window.MailUI = (() => {
     .replace(EMOJI_RE, ':$2:')
     .replace(/\s+/g, ' ').trim());
 
+  // limits: /media/* take a JSON data URI, and Nookara caps request bodies at 60 MB
   const MAX_BYTES = { image: 25 * 1048576, audio: 20 * 1048576, video: 40 * 1048576 };
 
   function mount(root) {
-    let convos = [], threads = [];
-    const dms = new Map();
-    const started = new Map();
-    let groups = [];
-    const groupMsgs = new Map();
+    let convos = [], threads = []; // convos = /im/conversations: { username, pfp, unread, last }
+    const dms = new Map();        // chat key -> { list (oldest first), hasMore, loaded } - loaded when opened, then live
+    const started = new Map();    // chat key -> name: "new chat"s that have no messages yet
+    let groups = [];              // group chats: { room, name, owner, members, last }
+    const groupMsgs = new Map();  // room -> full history (loaded when opened, then live)
+    // last message seen per group (unread dots), kept on this PC
     const seenKey = 'hf-group-seen';
     let seen = {}; try { seen = JSON.parse(localStorage.getItem(seenKey) || '{}') || {}; } catch {}
     const markSeen = (room, ts) => { seen[room] = Math.max(seen[room] || 0, ts || Date.now()); try { localStorage.setItem(seenKey, JSON.stringify(seen)); } catch {} };
     let social = null;
     let currentKey = null;
     let loading = false;
-    const drafts = new Map();
-    const pending = new Map();
-    const typingFrom = new Map();
-    const colors = new Map();
+    const drafts = new Map();     // chat key -> unsent text (survives re-renders)
+    const pending = new Map();    // chat key -> { dataUrl, kind, name, size } attachment
+    const typingFrom = new Map(); // chat key -> expires (ms) - they're typing to us
+    const colors = new Map();     // chat key -> Nookara accent color ('' = none / looking it up)
     function colorOf(t) {
       if (t.system) return '';
       if (colors.has(t.key)) return colors.get(t.key);
@@ -181,7 +191,7 @@ window.MailUI = (() => {
       return '';
     }
     const nameStyle = t => (colorOf(t) ? `color:${colorOf(t)}` : null);
-    let typingTo = null;
+    let typingTo = null;          // who we last told "typing"
     let typingSentAt = 0, typingStopTimer = null;
 
     const list = h('div', { class: 'mail-list' });
@@ -222,6 +232,7 @@ window.MailUI = (() => {
       for (const [key, name] of started) {
         if (!byKey.has(key)) byKey.set(key, { key, name, pfp: (social?.friends || []).find(f => f.username.toLowerCase() === key)?.pfp || '', system: false, messages: [], unread: 0, latest: Date.now() });
       }
+      // group chats: key "g:<room>" (they're Nookara chat rooms)
       for (const g of groups) {
         const msgs = (groupMsgs.get(g.room) || (g.last ? [g.last] : [])).map(groupItem);
         const unread = msgs.filter(m => !m.outgoing && !m.systemLine && (m.ts || 0) > (seen[g.room] || 0)).length;
@@ -232,11 +243,13 @@ window.MailUI = (() => {
     }
     function current() { return threads.find(t => t.key === currentKey) || null; }
     const me = () => String(social?.me?.username || '').toLowerCase();
+    // a DM (normalised by the main process) -> a chat item
     const dmItem = m => {
       const outgoing = !m.system && m.from.toLowerCase() === me();
       const call = callLine(m.body, m.from, outgoing, m.to);
       return { ...m, outgoing, person: m.system ? 'System' : m.from, ...(call ? { systemLine: true, body: call } : {}) };
     };
+    // a group message (normalised too) -> the same shape
     const groupItem = m => ({ ...m, outgoing: !m.system && m.user.toLowerCase() === me(), person: m.user, systemLine: m.system, read: true });
     const isTyping = key => (typingFrom.get(key) || 0) > Date.now();
     function drawList() {
@@ -245,6 +258,7 @@ window.MailUI = (() => {
         const sub = isTyping(t.key) ? 'typing...'
           : last ? (last.systemLine ? last.body : last.outgoing ? `you: ${previewText(last.body)}` : t.group ? `${last.person}: ${previewText(last.body)}` : previewText(last.body))
           : t.group ? `${t.group.members.length} members` : 'start a chat :3';
+        // friends: what they're up to (outline on the picture + a status line)
         const f = t.system ? null : (social?.friends || []).find(x => x.username.toLowerCase() === t.key);
         const st = f ? (f.activity ? 'playing' : f.online ? 'online' : 'offline') : '';
         const pic = t.group ? h('span', { class: 'pfp group-pic', style: 'width:34px;height:34px', html: ICONS.users || '' }) : pfp(t.pfp, t.name, 34);
@@ -260,6 +274,8 @@ window.MailUI = (() => {
             status,
             h('div', { class: 'mi-sub' + (isTyping(t.key) ? ' typing' : ''), text: sub })));
       };
+      // friends online (playing counts) first, then offline friends, then everyone else -
+      // newest chat first inside each group
       const on = [], off = [], other = [], grp = [];
       for (const t of threads) {
         if (t.group) { grp.push(t); continue; }
@@ -282,6 +298,7 @@ window.MailUI = (() => {
       try {
         [convos, groups] = await Promise.all([hf.imConversations(),
           social.groupsDisabled ? [] : hf.groups().catch(e => { flash(`Group chats: ${e.message}`, true); return []; })]);
+        // a reconnect / refresh may have missed live messages: open threads get reloaded when shown again
         for (const [key, d] of dms) {
           const c = convos.find(x => convoKey(x) === key);
           if (c?.last && !d.list.some(m => m.id === c.last.id)) dms.delete(key);
@@ -291,6 +308,7 @@ window.MailUI = (() => {
         if (currentKey && current()) openChat(currentKey);
         else if (!keepMain) notice(threads.length ? 'pick a chat or start a new one :3' : 'no messages yet — start a chat!');
       } catch (e) {
+        // the login is missing the messages permission (or it was switched off) - say so instead of a blank list
         if (/log in again/i.test(e.message)) { list.replaceChildren(); reloginNotice(); }
         else list.replaceChildren(h('div', { class: 'mail-loading', text: e.message }));
       } finally { loading = false; }
@@ -298,6 +316,7 @@ window.MailUI = (() => {
     function reloginNotice() {
       return notice('Hyperfocus needs new Nookara permissions for messages — log in again.', h('button', { class: 'btn', text: 'log in again', onclick: () => { hf.focusLauncher(); hf.login().catch(() => {}); } }));
     }
+    // ── DMs: open a thread (first 50, older on demand), mark it read, live updates ──
     let readTimer = null;
     function markRead(t) {
       const c = t?.convo || convos.find(x => convoKey(x) === t?.key);
@@ -307,6 +326,7 @@ window.MailUI = (() => {
       clearTimeout(readTimer);
       readTimer = setTimeout(() => hf.imRead(c.username).catch(() => {}), 300);
     }
+    // end-to-end encrypted DMs: this PC has to be unlocked first. Setting up happens in Ember, which shows the recovery code.
     let dmState = { state: 'loading' };
     function drawLock(state) {
       lockBar.replaceChildren();
@@ -369,6 +389,7 @@ window.MailUI = (() => {
       buildThreads();
       renderChat(current(), false, fromBottom);
     }
+    // a message came in / went out (any window or device)
     function onIm(msg) {
       if (!msg?.id) return;
       const mine = !msg.system && msg.from.toLowerCase() === me();
@@ -399,6 +420,7 @@ window.MailUI = (() => {
         updateTyping();
       }
     }
+    // an edit / reaction change: patch that one message and redraw just its row
     function patchIm(d, patch) {
       const key = personKey(d.with, isSystemName(d.with));
       const c = convos.find(x => convoKey(x) === key);
@@ -411,6 +433,7 @@ window.MailUI = (() => {
       const row = t?.key === key && main.querySelector(`.chat-row[data-mid="${d.id}"]`);
       if (row) row.replaceWith(messageBubble(dmItem(msgs[0]), t));
     }
+    // Bonfire extras, read-only: the message it replies to, "edited", reactions
     function replyQuote(r) {
       if (!r) return null;
       return h('div', { class: 'chat-reply', title: r.gone ? '' : r.body },
@@ -440,6 +463,7 @@ window.MailUI = (() => {
         h('div', { class: 'chat-bubble' }, replyQuote(m.reply), ...renderBody(m.body, mine, mine || t.system ? '' : t.name), reactionsRow(m.reactions), dateLine(m)));
     }
 
+    // ── typing: tell them while we type, show it while they type ──────────────
     function stopTyping() {
       clearTimeout(typingStopTimer);
       if (typingTo) hf.chatTyping(typingTo, false).catch(() => {});
@@ -449,7 +473,7 @@ window.MailUI = (() => {
     function noteTyping(name, hasText) {
       if (!hasText) return stopTyping();
       if (typingTo && typingTo !== name) stopTyping();
-      if (typingTo !== name || Date.now() - typingSentAt > 3000) {
+      if (typingTo !== name || Date.now() - typingSentAt > 3000) { // refresh well before it expires on their side
         typingTo = name;
         typingSentAt = Date.now();
         hf.chatTyping(name, true).catch(() => {});
@@ -467,6 +491,7 @@ window.MailUI = (() => {
       }
     }
 
+    // ── attachments: 📎 button, paste, or drag and drop ──────────────────────
     function attach(t, file, redraw) {
       const kind = /^image\//.test(file.type) ? 'image' : /^video\//.test(file.type) ? 'video' : /^audio\//.test(file.type) ? 'audio' : null;
       if (!kind) return flash('Only images, videos and audio can be sent.', true);
@@ -487,6 +512,7 @@ window.MailUI = (() => {
           : (t.convo || t.system) ? h('div', { class: 'mail-loading chat-older', text: 'loading messages...' }) : null;
       const transcript = h('div', { class: 'chat-transcript' }, top, ...t.messages.map(m => messageBubble(m, t)));
       const typingEl = h('div', { class: 'chat-typing' });
+      // an admin switched chat off for this account (DMs = instant messages, groups = group chat)
       const off = !t.system && (t.group ? !!social?.groupsDisabled : !!social?.chatDisabled);
       const ta = h('textarea', { class: 'field chat-input' + (off ? ' chat-off' : ''), rows: 2, placeholder: t.system ? 'System messages cannot be replied to.' : off ? 'Chat was disabled by an administrator' : t.group ? `message ${t.name}...` : `message ${t.name}...`, disabled: t.system || off });
       ta.value = drafts.get(t.key) || '';
@@ -516,9 +542,12 @@ window.MailUI = (() => {
           let url = '';
           if (p) {
             send.innerHTML = iconLabel('send', 'uploading...');
+            // a DM's file is encrypted first, in the main process. A group chat isn't end-to-end encrypted.
             url = t.group ? (await hf.mediaUpload(p.dataUrl)).url : await hf.dmFile(p.dataUrl, p.name, p.mime || (/^data:([^;,]+)/.exec(p.dataUrl) || [])[1]);
           }
           const message = [text, url].filter(Boolean).join('\n');
+          // groups: the message comes back over the socket (groupMessage) like everyone else's;
+          // DMs: im_send answers with the saved message
           const sentMsg = t.group ? await hf.groupSend(t.group.room, message) : await hf.imSend(t.name, message);
           ta.value = '';
           drafts.delete(t.key);
@@ -527,9 +556,9 @@ window.MailUI = (() => {
           if (sentMsg && t.group) onGroupMessage(sentMsg);
           else if (sentMsg) {
             const fresh = !convos.some(c => convoKey(c) === t.key);
-            if (fresh && !dms.get(t.key)?.loaded) dms.set(t.key, { list: [], hasMore: false, loaded: true });
+            if (fresh && !dms.get(t.key)?.loaded) dms.set(t.key, { list: [], hasMore: false, loaded: true }); // a brand-new chat
             onIm(sentMsg);
-            if (!dms.get(t.key)?.loaded && currentKey === t.key) renderChat(current());
+            if (!dms.get(t.key)?.loaded && currentKey === t.key) renderChat(current()); // (its history never loaded)
           }
           setTimeout(() => { const tr = main.querySelector('.chat-transcript'); if (tr) tr.scrollTop = tr.scrollHeight; }, 0);
         } catch (e) {
@@ -556,6 +585,7 @@ window.MailUI = (() => {
             class: 'btn ghost chat-voice', title: `call ${t.name} (voice chat)`, html: iconLabel('mic', 'call'),
             onclick: async () => {
               try {
+                // rings them right away (makes a voice room first if you're not in one)
                 await hf.voiceCmd({ op: 'callUser', to: t.name });
                 flash(`calling ${t.name}...`);
               } catch (e) { flash(e.message, true); }
@@ -579,9 +609,11 @@ window.MailUI = (() => {
       drawPending();
       updateTyping();
       transcript.scrollTop = fromBottom ? transcript.scrollHeight - fromBottom : transcript.scrollHeight;
+      // images load after render - keep the view pinned to the newest message
       if (!fromBottom) transcript.querySelectorAll('img.chat-img').forEach(img => img.addEventListener('load', () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true }));
       if ((focus || hadFocus) && !t.system) setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 50);
     }
+    // ── group chats ─────────────────────────────────────────────────────────
     function groupHead(t) {
       const g = t.group;
       const owner = String(g.owner).toLowerCase() === me();
@@ -668,6 +700,7 @@ window.MailUI = (() => {
       renderChat(t, reply);
       openDm(key, reply);
     }
+    // a chat with someone you haven't talked to yet (shows up for real once a message is sent)
     function ensureThread(name) {
       const key = personKey(name, false);
       if (!threads.some(t => t.key === key)) { started.set(key, name); buildThreads(); }
@@ -685,6 +718,7 @@ window.MailUI = (() => {
       toIn.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
       toIn.focus();
     }
+    // a message popup was clicked: open the chat it came in (main remembers who sent it)
     async function openMail(id, opts = {}) {
       const name = await hf.imFind(id).catch(() => null);
       await load(true);
@@ -693,18 +727,20 @@ window.MailUI = (() => {
       openChat(key, opts);
     }
 
+    // instant messages, live (sent from here, Bonfire, a phone... or to us)
     hf.on('im', d => { if (d?.message) onIm(d.message); });
     hf.on('imEdited', d => { if (d?.id) patchIm(d, { body: d.body, edited_at: d.edited_at }); });
     hf.on('imReactions', d => { if (d?.id) patchIm(d, { reactions: d.reactions || [] }); });
     hf.on('imError', text => { if (text) flash(text, true); });
+    // group chats, live
     hf.on('groupMessage', onGroupMessage);
     function onGroupMessage(m) {
       if (!m?.room) return;
       const have = groupMsgs.get(m.room);
-      if (have?.some(x => x.id === m.id)) return;
+      if (have?.some(x => x.id === m.id)) return; // (the REST fallback + the socket copy)
       if (have) have.push(m);
       const g = groups.find(x => x.room === m.room);
-      if (g) g.last = m; else return load(true);
+      if (g) g.last = m; else return load(true); // a group we didn't know about yet
       if (currentKey === `g:${m.room}`) markSeen(m.room, m.ts);
       buildThreads();
       drawList();
@@ -724,16 +760,17 @@ window.MailUI = (() => {
       if (!s) return;
       const flip = !!s.chatDisabled !== !!social?.chatDisabled || !!s.chatReadDisabled !== !!social?.chatReadDisabled;
       social = s;
-      if (flip) load(true);
+      if (flip) load(true); // an admin just switched chat on/off - redraw with the new state
       else if (threads.length) drawList();
-    });
+    }); // friends' status, live
     hf.on('typing', d => {
       const key = personKey(d.from, false);
-      if (d.typing) typingFrom.set(key, Date.now() + 6000);
+      if (d.typing) typingFrom.set(key, Date.now() + 6000); // they refresh it every ~3s while typing
       else typingFrom.delete(key);
       drawList();
       updateTyping();
     });
+    // let stale "is typing" run out (e.g. they closed the app mid-sentence)
     setInterval(() => {
       let changed = false;
       for (const [k, exp] of typingFrom) if (exp <= Date.now()) { typingFrom.delete(k); changed = true; }
@@ -741,6 +778,7 @@ window.MailUI = (() => {
     }, 1000);
     window.addEventListener('beforeunload', stopTyping);
     load();
+    // open (or start) the chat with someone straight away, e.g. from a profile
     async function chatWith(name) {
       await load(true);
       openChat(ensureThread(name), { reply: true });

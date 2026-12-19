@@ -1,5 +1,8 @@
 'use strict';
 /* global hf, ICONS */
+// Steam-style popups in the corner of the screen. Lives in its own
+// always-on-top, click-through window so it shows over games (and with no
+// game open). The window only catches the mouse while you hover a popup.
 
 const SOUNDS = {
   friend: '../assets/sounds/friend-online-wav.mp3',
@@ -11,13 +14,14 @@ const SOUNDS = {
   call: '../assets/sounds/call.mp3',
   padOff: '../assets/sounds/console/back.wav',
 };
+// each kind of popup: its label, the icon on its badge and its colour
 const KIND = {
   friend: { label: 'friend online', icon: 'user', color: 'var(--st-online)' },
   friendreq: { label: 'friend request', icon: 'userPlus', color: 'var(--pink)' },
   friendplay: { label: 'now playing', icon: 'play', color: 'var(--st-playing)' },
   mail: { label: 'new message', icon: 'mail', color: 'var(--pink)' },
   launcher: { label: 'hyperfocus', icon: 'download', color: 'var(--palegreen)' },
-  game: { label: 'game', icon: 'play', color: 'var(--palegreen)' },
+  game: { label: 'game', icon: 'play', color: 'var(--palegreen)' }, // sent by a game (Hyperfocus extension)
   overlay: { label: 'overlay ready', icon: 'eye', color: 'var(--palegreen)' },
   voice: { label: 'voice chat', icon: 'mic', color: 'var(--online)' },
   screenshot: { label: 'screenshot', icon: 'camera', color: 'var(--palegreen)' },
@@ -41,6 +45,8 @@ function el(tag, props = {}, ...kids) {
   n.append(...kids.filter(Boolean));
   return n;
 }
+// the picture, outlined by what that person is doing (blue online, purple
+// playing, grey offline), with the popup's icon badge on its corner
 function picture(n, kind) {
   const letter = () => el('span', { class: 'pic pfp', text: (n.title || '?')[0].toUpperCase() });
   const src = n.image === 'icon' ? '../assets/icon.png' : n.image;
@@ -60,6 +66,7 @@ function picture(n, kind) {
   }
   return wrap;
 }
+// body text, with n.highlight (e.g. the game's name) in bold
 function bodyEl(n) {
   const d = el('div', { class: 'bd' });
   const body = String(n.body);
@@ -69,11 +76,12 @@ function bodyEl(n) {
   return d;
 }
 function syncMouse() {
+  // stop swallowing clicks once nothing is under the cursor any more
   if (!stack.querySelector('.nt:hover')) hf.notifMouse(false);
 }
 
 function add(n) {
-  let ring = null;
+  let ring = null; // a looping sound (incoming call) stops when the popup goes
   if (n.sound && n.soundOn !== false && SOUNDS[n.sound]) {
     const a = new Audio(SOUNDS[n.sound]);
     a.volume = 0.8;
@@ -110,7 +118,7 @@ function add(n) {
     if (ring) { ring.pause(); ring = null; }
     if (t.classList.contains('out')) return;
     t.classList.add('out');
-    t.append(el('span', { class: 'nt-scan rev' }));
+    t.append(el('span', { class: 'nt-scan rev' })); // the scan runs back left to right as it hides
     setTimeout(() => {
       t.remove();
       syncMouse();
@@ -132,9 +140,10 @@ function add(n) {
     close();
   });
 
-  stack.prepend(t);
+  stack.prepend(t); // column-reverse: newest sits at the bottom, older ones rise
   requestAnimationFrame(() => requestAnimationFrame(() => {
     t.classList.add('in');
+    // the scan line that reveals it (gone once it's reached the bottom; off with Animations)
     const scan = el('span', { class: 'nt-scan' });
     t.append(scan);
     setTimeout(() => scan.remove(), 900);
@@ -145,4 +154,5 @@ function add(n) {
 }
 
 hf.on('notify', add);
+// e.g. a call that stopped ringing (missed, hung up, answered on another device)
 hf.on('notifyDismiss', tag => stack.querySelectorAll('.nt').forEach(x => { if (x.dataset.tag === String(tag)) x.dispatchEvent(new Event('hf-close')); }));

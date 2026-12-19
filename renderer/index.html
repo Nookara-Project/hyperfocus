@@ -12,7 +12,9 @@
 <body class="intro">
 <div id="beta-banner" hidden></div>
 <div id="frame">
+  <!-- opening: just the icon on the stars while launch.mp3 plays -->
   <div id="splash"><img src="../assets/hyperfocus.png" alt=""></div>
+  <!-- the game list couldn't load: try again, or play what's installed -->
   <div id="offline-gate" hidden>
     <div class="og-box">
       <img src="../assets/hyperfocus.png" alt="">
@@ -23,6 +25,7 @@
     </div>
   </div>
   <div id="connecting" hidden>connecting to the Hyperfocus server...</div>
+  <!-- signed out (and not in Offline Mode): nothing but this -->
   <div id="login-gate" data-drag hidden>
     <div class="lg-win"><button id="lg-min" class="rbtn" title="Minimize"></button><button id="lg-close" class="rbtn close" title="Close"></button></div>
     <div class="lg-box">
@@ -34,6 +37,7 @@
     </div>
   </div>
 
+  <!-- top bar: STORE / LIBRARY / FRIENDS / you (profile) tabs, account, music, settings, window buttons -->
   <header id="hbar" data-drag>
     <div id="brand"><span id="brand-mark" class="vl-mark"></span><span>HYPERFOCUS</span></div>
     <nav id="mtabs">
@@ -64,6 +68,7 @@
   </header>
 
   <div id="body">
+  <!-- LIBRARY: your games as a list + the selected game's cover -->
   <div id="lib-view">
   <aside id="side">
     <div id="lib-top">
@@ -74,8 +79,10 @@
     <div id="lib-foot"><span id="lib-count"></span><button id="lib-browse" class="btn ghost"></button></div>
   </aside>
 
+  <!-- the selected game, Steam-library style: hero banner, play bar, then a notice board + a side column (app.js) -->
   <main id="stage">
     <div id="gv">
+      <!-- hero: the game's cover (picture or video) with its logo bottom-left -->
       <header id="hero">
         <div id="bg" class="default"></div>
         <div id="shade"></div>
@@ -98,11 +105,14 @@
         </div>
       </header>
 
+      <!-- the play bar (sticks to the top when you scroll): Play, stats, small buttons -->
       <div id="play-wrap" hidden>
         <div id="play-box">
           <div id="play-row">
             <button id="play"><span id="play-fill"></span><span id="play-ico"></span><span id="play-label">Play</span><span id="play-off" class="pr-off" hidden></span></button>
+            <!-- game betas: when a beta is chosen #play is the release half and this is the beta half -->
             <button id="play-beta" hidden><span id="play-beta-fill"></span><span id="play-beta-ico"></span><span id="play-beta-label"></span></button>
+            <!-- the save data cloud: a small tag just above Play (below it while the bar is stuck to the top) -->
             <button id="cloud-chip" hidden></button>
           </div>
         </div>
@@ -120,12 +130,14 @@
           <button id="play-more" class="gv-ic" title="More"></button>
         </div>
       </div>
+      <!-- slim lines under the play bar (beta notes, controller warning) -->
       <div id="gv-notes">
         <div id="gbeta-notice" hidden></div>
         <div id="pad-warn" hidden></div>
       </div>
 
       <div id="gv-body">
+        <!-- notice board: the game's posts (news entries + slideshow banners), newest first -->
         <section id="board">
           <div class="gv-h"><span class="gv-ht">notice board</span><nav id="board-chips"></nav></div>
           <div id="board-list"></div>
@@ -142,6 +154,7 @@
     <div id="play-menu" class="menu" hidden></div>
     <div id="links-menu" class="menu" hidden></div>
 
+    <!-- all games (console mode's home) -->
     <section id="library" class="stars" hidden>
       <div id="lib-head">
         <div><div class="lib-kicker">HYPERFOCUS</div><div class="lib-title">your library</div></div>
@@ -154,6 +167,7 @@
   </main>
   </div>
 
+  <!-- STORE: home (featured + category rows), a category, search results, a game's page (store.js) -->
   <section id="store" hidden>
     <div id="st-top">
       <button id="st-back" class="st-back" title="Back" hidden></button>
@@ -163,6 +177,7 @@
     <div id="st-scroll"><div id="st-view"></div></div>
   </section>
 
+  <!-- FRIENDS: your Nookara friends + requests (friends-tab.js) -->
   <section id="friends-view" class="pv" hidden>
     <div id="fv-top" class="pv-top">
       <label class="st-q pv-q"><span class="sq-ico"></span><input id="fv-q" type="search" placeholder="Search your friends" spellcheck="false"></label>
@@ -171,6 +186,7 @@
     <div id="fv-scroll" class="pv-scroll"><div id="fv-view"></div></div>
   </section>
 
+  <!-- PROFILE: your Nookara profile (or anyone's), Steam-style (profile-tab.js) -->
   <section id="profile-view" class="pv" hidden>
     <div id="pf-top" class="pv-top">
       <button id="pf-back" class="st-back" title="Back" hidden></button>

@@ -10,7 +10,7 @@ window.VoiceUI = (() => {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = v;
-      else if (k === 'html') n.innerHTML = v;
+      else if (k === 'html') n.innerHTML = v; // icon strings only
       else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
       else n.setAttribute(k, v === true ? '' : v);
     }
@@ -26,7 +26,9 @@ window.VoiceUI = (() => {
     return img;
   }
   const HIDDEN_ID = '•'.repeat(10);
+  // Nookara accent colors are user-set: only ever use a plain hex color
   const safeColor = c => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '');
+  // replaceChildren() turns null into the text "null" - skip empty slots
   const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
 
   function mount(root) {
@@ -34,7 +36,7 @@ window.VoiceUI = (() => {
     let showId = false;
     let frameKey = '', rosterKey = '';
     let usersEl = null;
-    const rows = new Map();
+    const rows = new Map(); // session id -> row element
     const frame = h('div', { class: 'vc' });
     root.replaceChildren(frame);
 
@@ -45,6 +47,7 @@ window.VoiceUI = (() => {
     }
     const run = async fn => { try { await fn(); } catch (e) { say(e.message, true); } };
 
+    // voice settings: which mic and speakers to use (saved in the launcher settings)
     let settingsOpen = false;
     async function settingsBox() {
       const box = h('div', { class: 'vc-settings' }, h('div', { class: 'vc-status', text: 'loading devices...' }));
@@ -74,6 +77,7 @@ window.VoiceUI = (() => {
       usersEl = null;
       rosterKey = '';
       if (s.status === 'idle') {
+        // the join box hides what you type, like a password
         const idIn = h('input', { class: 'field vc-join-in', type: 'password', placeholder: 'room ID', autocomplete: 'off', spellcheck: 'false' });
         const eye = h('button', { class: 'vc-ico', title: 'show', html: ICONS.eye });
         eye.onclick = () => { idIn.type = idIn.type === 'password' ? 'text' : 'password'; eye.innerHTML = idIn.type === 'password' ? ICONS.eye : ICONS.eyeOff; };
@@ -117,6 +121,8 @@ window.VoiceUI = (() => {
       const soc = await hf.social().catch(() => null);
       const friends = soc?.friends || [];
       box.replaceChildren(...(friends.length
+        // call = rings them right now (Nookara Voice, they need to be online);
+        // invite = a message with the room link, for later
         ? friends.map(f => h('div', { class: 'vc-friend' },
           pfp(f.pfp, f.username, 20), h('span', { class: 'vc-grow', text: f.username }),
           h('button', {
@@ -131,6 +137,7 @@ window.VoiceUI = (() => {
       box.hidden = false;
     }
 
+    // rebuild the roster only when who's-here changes; speaking just toggles a class
     function drawUsers() {
       if (!usersEl) return;
       const list = state.users || [];
@@ -152,7 +159,7 @@ window.VoiceUI = (() => {
               onclick: e => { e.stopPropagation(); hf.voiceCmd({ op: 'userMute', name: u.name }).catch(() => {}); },
             }));
           const row = h('div', { class: 'vc-user' + (u.mutedByMe ? ' muted-by-me' : '') }, top);
-          if (!u.me) {
+          if (!u.me) { // click someone to set how loud they are for you (50-200%, saved)
             const pctv = Math.round((u.volume ?? 1) * 100);
             const val = h('span', { class: 'vc-vol-v', text: `${pctv}%` });
             const slider = h('input', { type: 'range', min: '50', max: '200', step: '5', value: String(pctv), title: `${u.name}'s volume` });
@@ -165,6 +172,7 @@ window.VoiceUI = (() => {
           rows.set(u.id, row);
           return row;
         }),
+        // people we're calling: greyed out, blue ring pulsing until they pick up
         ...ringing.map(r => h('div', { class: 'vc-user ringing', title: `ringing ${r.name}...` },
           h('div', { class: 'vc-top' }, pfp(r.pfp, r.name, 26), h('span', { class: 'vc-name', text: r.name }), h('span', { class: 'vc-ringing', text: 'ringing...' })))));
       }

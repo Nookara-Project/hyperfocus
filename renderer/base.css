@@ -1,3 +1,8 @@
+/* Shared look for every Hyperfocus window (launcher, overlay, notifications, messages...):
+   Nookara's theme (nookara.cc) - its dark surfaces, thin borders, square corners and the
+   signed-in account's accent colour (--vl, set by app.js from your Nookara profile).
+   The old ikelene.net variable names are kept so every window's CSS follows along:
+   --cream = panel, --almostwhite = raised panel, --orange = border, --pink / --palegreen = accent. */
 :root {
   --vl: #9d8ad1;
   --vl-dim: rgba(157, 138, 209, .14);
@@ -24,6 +29,7 @@
   --darkbrown: #e7e7ea;
   --light-red: #c26a6a;
   --online: #5bb37a;
+  /* people's picture outlines: what they're up to */
   --st-online: #5bb37a;
   --st-playing: var(--vl);
   --st-offline: #6b6b74;
@@ -51,6 +57,8 @@ b { font-weight: 700; }
 ::-webkit-scrollbar-thumb { background: var(--vl-border-2); }
 ::-webkit-scrollbar-thumb:hover { background: #4a4a54; }
 
+/* drifting star pattern (tile is 102.9067px: the layer is one tile bigger
+   up/left and slides one tile diagonally, so the loop is seamless) */
 .stars::before {
   content: ""; position: absolute; top: -102.9067px; left: -102.9067px; right: 0; bottom: 0;
   pointer-events: none; z-index: 0; background: url("../assets/stars.svg") repeat;
@@ -59,6 +67,7 @@ b { font-weight: 700; }
 @keyframes stars-drift { to { transform: translate(102.9067px, 102.9067px); } }
 body.still .stars::before { animation: none; }
 
+/* Nookara buttons: accent fill with dark text; ghost = outlined; danger = outlined red */
 .btn {
   background: var(--vl); border: 1px solid var(--vl); border-radius: 0; color: var(--vl-ink);
   padding: 4px 12px; font-family: var(--font); font-weight: 600; transition: filter .15s, background .15s, border-color .15s, color .15s;
@@ -81,10 +90,12 @@ body.still .stars::before { animation: none; }
 .tbtn:hover { background: var(--vl-surface-3); border-color: var(--vl-border-2); }
 .tbtn.close:hover { background: var(--light-red); border-color: var(--light-red); color: #fff; }
 
+/* boxes: Nookara's top-lit cards, with a small uppercase label for a header */
 .box { border: 1px solid var(--vl-border); background: var(--vl-box); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03); display: flex; flex-direction: column; min-height: 0; }
 .box-h { background: rgba(14, 14, 16, .55); border-bottom: 1px solid var(--vl-border); color: var(--lightbrown); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 7px 10px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p-5 { padding: 5px; }
 
+/* text inputs */
 .field {
   background: var(--vl-surface-2); border: 1px solid var(--vl-border-2); border-radius: 0; color: var(--darkbrown);
   padding: 6px 9px; outline: none; user-select: text; transition: border-color .15s;
@@ -97,10 +108,13 @@ input[type="range"]:focus { outline: none; }
 input[type="range"]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(90deg, var(--vl) var(--p, 50%), var(--vl-border-2) var(--p, 50%)); }
 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; height: 14px; width: 14px; border-radius: 0; background: var(--vl); margin-top: -5px; }
 
+/* profile pictures (img, or a letter when there's no pfp) */
 .pfp { flex: none; object-fit: cover; background: var(--vl-surface-3); display: grid; place-items: center; font-weight: 700; color: var(--lightbrown); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gray); flex: none; }
 .dot.on { background: var(--online); }
 
+/* the Nookara mark (icons.js ICONS.veloraLogo): the top bar is the account accent; on an accent button the bars
+   take the button's text colour instead (otherwise the top one would vanish into the button) */
 .vl-logo { display: block; width: 100%; height: 100%; }
 .vlm-a { fill: var(--vl); }
 .vlm-b { fill: #8a8a92; }
@@ -109,6 +123,7 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; height: 14
 .btn:not(.ghost) .vlm-b { fill-opacity: .72; }
 .btn:not(.ghost) .vlm-c { fill-opacity: .42; }
 
+/* ── controller selector (gamepad.js) ─────────────────────── */
 #pad-cursor {
   position: fixed; left: 0; top: 0; z-index: 10000; pointer-events: none; opacity: 0;
   border: 2px solid var(--vl); box-shadow: 0 0 0 1px rgba(14, 14, 16, .8), 0 0 14px var(--vl-glow), inset 0 0 8px var(--vl-dim);
@@ -118,6 +133,7 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; height: 14
 @keyframes pad-pulse { 50% { box-shadow: 0 0 0 1px rgba(14, 14, 16, .8), 0 0 22px var(--vl-glow), inset 0 0 10px var(--vl-glow); } }
 body.pad-mode, body.pad-mode * { cursor: none !important; }
 
+/* ── Nookara motion, shared by every window ─────────────────────────────── */
 @keyframes vl-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes vl-pop { from { opacity: 0; transform: scale(.94); } }
 @keyframes vl-menu { from { opacity: 0; transform: translateY(-4px); } }
@@ -127,6 +143,7 @@ body.pad-mode, body.pad-mode * { cursor: none !important; }
 .vl-tab-l { animation: vl-tab-l .3s var(--vl-ease); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
+/* settings > Animations off: every window changes instantly (app.js / icons.js set html.no-anim) */
 html.no-anim *, html.no-anim *::before, html.no-anim *::after { animation: none !important; transition: none !important; }
 
 @keyframes vl-scan-off { to { opacity: 0; } }

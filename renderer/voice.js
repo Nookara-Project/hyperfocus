@@ -1,32 +1,45 @@
 'use strict';
 /* global hf */
+// Hyperfocus voice engine. Runs in a hidden window so a call keeps going while
+// you're in a game. This window logs into Nookara's socket with the launcher's
+// token (needs the Nookara Voice permission; your voice name is your Nookara
+// username). Two transports, picked by the room:
+//  - Bonfire rooms (bf_<cid> voice channels, bfc_<id> DM calls) use Bonfire's
+//    Cloudflare Realtime SFU exactly like the Bonfire client (chat/voice.js): two
+//    RTCPeerConnections (publish + subscribe), signalled with chat_rtc_* on this
+//    socket. That's the only way to hear / be heard by people in Bonfire.
+//  - private room IDs (create / join / hyperfocus://voice/<id>) stay on Nookara
+//    Voice's relay: voice_connect, then {type:'voice', msg} + raw Int16 PCM @ 16 kHz
+//    (in: prefixed with the sender's session id) - the same rooms as /party, the
+//    Nookara extension, the gallery's Simple Voice Chat and older launchers.
+// Calls we place go out on this socket too (it's the one that's in the room).
 
 const SERVER = 'wss://nookara.cc';
-const SAMPLE_RATE = 16000;
-const BUFFER_SIZE = 512;
-const VOL_REPORT_MS = 100;
-const SPEAKING_AT = 6;
-const SFU_LEVEL = 300;
+const SAMPLE_RATE = 16000;   // relay audio
+const BUFFER_SIZE = 512;     // same as the extension (~32 ms per frame)
+const VOL_REPORT_MS = 100;   // same as the extension
+const SPEAKING_AT = 6;       // level (0-100) that counts as talking
+const SFU_LEVEL = 300;       // SFU level = RMS * 300, so 6 = Bonfire's speaking threshold (RMS 0.02)
 const isRtcRoom = r => /^bfc?_/.test(String(r || ''));
 
 let ws = null;
-let mode = null;
+let mode = null;             // 'relay' | 'rtc' while in a room
 let ctx = null, master = null, ctxRate = -1;
-let mic = null;
-let sessionId = null;
+let mic = null;              // relay: { stream, src, proc }
+let sessionId = null;        // relay: our session id; rtc: our lowercased name (= our users key)
 let room = null, myName = '';
-let status = 'idle';
-let error = '';
+let status = 'idle';         // idle | connecting | waiting | connected
+let error = '';              // '' | 'mic' (listen-only) | a message
 let muted = false, deafened = false;
 let myLevel = 0;
-const users = new Map();
-const queues = new Map();
-const heard = new Map();
-const levels = new Map();
+const users = new Map();     // relay: session id / rtc: lowercased name -> { id, name, muted, deafened }
+const queues = new Map();    // relay: session id -> next play time (AudioContext clock)
+const heard = new Map();     // user id -> last time they were audible (ms)
+const levels = new Map();    // user id -> { level (0-100), at } for the voice HUD outlines
 let volTimer = null;
-const gains = new Map();
-let userPrefs = {};
-let inputId = '', outputId = '';
+const gains = new Map();     // lowercased name -> GainNode (that person's volume)
+let userPrefs = {};          // lowercased name -> { v: 0.5-2, m: true } (from the launcher's settings)
+let inputId = '', outputId = ''; // chosen mic / speakers (voice settings); '' = Windows default
 function applySink() { if (ctx && ctx.setSinkId) ctx.setSinkId(outputId || '').catch(() => {}); }
 function setGain(g, key) {
   const p = userPrefs[key] || {};
@@ -49,7 +62,7 @@ function snapshot() {
   const now = Date.now();
   return {
     status, room, error, muted, deafened,
-    ringing: [...calling.values()],
+    ringing: [...calling.values()], // people we're calling into this room right now
     users: [...users.values()].map(u => ({
       id: u.id, name: u.name, me: u.id === sessionId,
       muted: u.id === sessionId ? muted : !!u.muted, deafened: u.id === sessionId ? deafened : !!u.deafened,
@@ -66,8 +79,9 @@ function emit(force) {
   hf.voiceState(s).catch(() => {});
 }
 const sendRaw = obj => { if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; } return false; };
-const send = obj => sendRaw({ type: 'voice', msg: obj });
+const send = obj => sendRaw({ type: 'voice', msg: obj }); // relay: to the voice server, through Nookara
 
+// relay audio is 16 kHz; the SFU gets the device's own rate
 async function ensureCtx() {
   const want = mode === 'relay' ? SAMPLE_RATE : 0;
   if (ctx && ctx.state !== 'closed' && ctxRate !== want) { ctx.close().catch(() => {}); ctx = null; }
@@ -76,7 +90,7 @@ async function ensureCtx() {
     ctxRate = want;
     master = ctx.createGain();
     master.connect(ctx.destination);
-    gains.clear();
+    gains.clear(); // (they belonged to the old context)
     applySink();
   }
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
@@ -88,11 +102,12 @@ const micConstraints = id => ({
   video: false,
 });
 
+// ── relay (private rooms) ─────────────────────────────────────────────────────
 async function startMic() {
   if (mic) return;
   try {
     const stream = await navigator.mediaDevices.getUserMedia(micConstraints(inputId));
-    if (!ws || mode !== 'relay') { stream.getTracks().forEach(t => t.stop()); return; }
+    if (!ws || mode !== 'relay') { stream.getTracks().forEach(t => t.stop()); return; } // left while the prompt was up
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(BUFFER_SIZE, 1, 1);
     proc.onaudioprocess = e => {
@@ -111,8 +126,8 @@ async function startMic() {
     mic = { stream, src, proc };
     if (error === 'mic') { error = ''; emit(true); }
   } catch {
-    if (inputId) { inputId = ''; return startMic(); }
-    error = 'mic';
+    if (inputId) { inputId = ''; return startMic(); } // that mic is gone - fall back to the default one
+    error = 'mic'; // no mic / blocked: you can still listen
     emit(true);
   }
 }
@@ -128,11 +143,11 @@ function playAudio(buf) {
   if (mode !== 'relay' || !ctx || buf.byteLength < 4) return;
   const idLen = new DataView(buf).getUint16(0, true);
   const start = 2 + idLen;
-  const len = (buf.byteLength - start) & ~1;
+  const len = (buf.byteLength - start) & ~1; // whole Int16 samples only
   if (len <= 0) return;
   const id = new TextDecoder().decode(new Uint8Array(buf, 2, idLen));
   if (id === sessionId) return;
-  const samples = new Int16Array(buf.slice(start, start + len));
+  const samples = new Int16Array(buf.slice(start, start + len)); // copy: offset may be odd
   const f32 = new Float32Array(samples.length);
   let sum = 0;
   for (let i = 0; i < samples.length; i++) { const s = samples[i] / 32768; f32[i] = s; sum += s * s; }
@@ -141,6 +156,7 @@ function playAudio(buf) {
   if (level >= SPEAKING_AT) heard.set(id, Date.now());
   if (deafened) return;
 
+  // small per-person jitter buffer, like the extension
   const now = ctx.currentTime;
   let at = queues.get(id) ?? now;
   if (at < now - 0.05 || at > now + 1) at = now + 0.05;
@@ -148,21 +164,22 @@ function playAudio(buf) {
   ab.copyToChannel(f32, 0);
   const node = ctx.createBufferSource();
   node.buffer = ab;
-  node.connect(gainFor(users.get(id)?.name));
+  node.connect(gainFor(users.get(id)?.name)); // per-person volume / mute
   node.start(at);
   queues.set(id, at + ab.duration);
 }
 
+// ── Bonfire SFU (Cloudflare Realtime), ported from Bonfire's chat/voice.js ──────
 let producer = null, consumer = null, iceServers = [];
-let rtcMic = null;
+let rtcMic = null;            // { stream, track, src, an, buf } - our mic + its level meter
 let micSender = null;
 let announced = false, appliedSig = '', subSerial = Promise.resolve(), lastPeople = [];
 let turnTimer = null, recoveryTimer = null, recoveryAttempts = 0, rtcGen = 0;
-let ringTo = '';
-let dmRing = '';
-const pendingReq = new Map();
-const receiveMids = new Map();
-const remotes = new Map();
+let ringTo = '';              // DM call: who to ring once we're connected
+let dmRing = '';              // ...and who we rang (an unanswered DM call hangs up)
+const pendingReq = new Map(); // nonce -> { resolve, reject, timer }
+const receiveMids = new Map(); // mid -> { userId, username, trackName }
+const remotes = new Map();    // track id -> { name, key, el, src, an, buf }
 
 function request(type, data = {}) {
   return new Promise((resolve, reject) => {
@@ -181,6 +198,8 @@ function settle(m, fail) {
   else p.resolve(m);
   return true;
 }
+// Cloudflare's SFU is ICE-lite: it never needs our candidates in the SDP, so only give
+// host/srflx candidates a moment to show up (waiting for "complete" cost seconds)
 const waitIce = (pc, cap = 350) => new Promise(done => {
   if (pc.iceGatheringState === 'complete') return done();
   let t;
@@ -198,6 +217,7 @@ const RTC_ERRORS = {
 };
 const rtcErrorText = e => RTC_ERRORS[e?.code || e?.message] || "Couldn't start voice.";
 
+// who's in the room (only people whose WebRTC actually connected), + always us
 function setPeople(people) {
   lastPeople = Array.isArray(people) ? people : [];
   users.clear();
@@ -209,6 +229,7 @@ function setPeople(people) {
   for (const [cid, name] of calling) if (users.has(String(name).toLowerCase())) calling.delete(cid);
   emit(true);
 }
+// voice only - cameras and screens aren't shown here, so they're never subscribed
 async function subscribe(people) {
   if (!consumer || mode !== 'rtc' || !room) return;
   const mine = myName.toLowerCase(), unique = new Map();
@@ -234,13 +255,15 @@ async function subscribe(people) {
   appliedSig = sig;
 }
 function queueSubscribe(people) {
-  const gen = rtcGen;
+  const gen = rtcGen; // (a teardown rejects what's in flight - that's not a failure to recover from)
   subSerial = subSerial.catch(() => {}).then(() => subscribe(people)).catch(e => { if (gen === rtcGen && room && e?.message !== 'realtime_track_rejected') recoverSoon(); });
 }
+// someone's audio arrived: their own gain (volume / mute-for-me) + a level meter
 function addRemote(track, owner) {
   if (track.kind !== 'audio' || !ctx) return;
   const name = owner?.username || 'Someone';
   const stream = new MediaStream([track]);
+  // Chromium only feeds a remote WebRTC stream into Web Audio while a media element plays it (muted here)
   const el = new Audio();
   el.muted = true;
   el.srcObject = stream;
@@ -261,6 +284,7 @@ function dropRemote(id) {
   r.el.srcObject = null;
   remotes.delete(id);
 }
+// people who left (or stopped sending): their audio goes
 function dropGoneRemotes(people) {
   const alive = new Set((people || []).filter(p => (p.tracks || []).some(t => t.trackName === 'audio')).map(p => String(p.username).toLowerCase()));
   for (const [id, r] of [...remotes]) if (!alive.has(r.key)) dropRemote(id);
@@ -268,15 +292,16 @@ function dropGoneRemotes(people) {
 }
 async function openRtcMic() {
   try { return await navigator.mediaDevices.getUserMedia(micConstraints(inputId)); }
-  catch (e) { if (!inputId) throw e; inputId = ''; return navigator.mediaDevices.getUserMedia(micConstraints('')); }
+  catch (e) { if (!inputId) throw e; inputId = ''; return navigator.mediaDevices.getUserMedia(micConstraints('')); } // that mic is gone
 }
 function meterMic(stream) {
   const src = ctx.createMediaStreamSource(stream);
   const an = ctx.createAnalyser();
   an.fftSize = 512;
-  src.connect(an);
+  src.connect(an); // measured only, never played back
   return { stream, track: stream.getAudioTracks()[0], src, an, buf: new Float32Array(an.fftSize) };
 }
+// muted (or deafened, like Bonfire) = our track sends silence
 function applyMicEnabled() { if (rtcMic?.track) rtcMic.track.enabled = !muted && !deafened; }
 function dropRtcMic() {
   if (!rtcMic) return;
@@ -293,7 +318,7 @@ async function swapRtcMic() {
   const old = rtcMic;
   rtcMic = meterMic(fresh);
   applyMicEnabled();
-  if (micSender) await micSender.replaceTrack(rtcMic.track).catch(() => {});
+  if (micSender) await micSender.replaceTrack(rtcMic.track).catch(() => {}); // same sender, no renegotiation
   try { old.src.disconnect(); } catch {}
   old.stream.getTracks().forEach(t => t.stop());
 }
@@ -305,6 +330,7 @@ async function publish(track) {
   const out = await request('chat_rtc_publish', { room, sessionDescription: producer.localDescription, tracks: [{ mid: tr.mid, trackName: 'audio' }] });
   await producer.setRemoteDescription(out.sessionDescription);
 }
+// our WebRTC is up: tell the room (that's when others see + subscribe to us), then ring if this is our DM call
 function rtcConnected() {
   if (mode !== 'rtc' || !room) return;
   if (status !== 'connected') { status = 'connected'; emit(true); }
@@ -322,13 +348,14 @@ async function startRtc() {
   appliedSig = '';
   subSerial = Promise.resolve();
   receiveMids.clear();
+  // mic, join and the first subscribe all at once (that's what made Bonfire connect fast)
   const micReady = openRtcMic().then(stream => {
     if (!alive()) { stream.getTracks().forEach(t => t.stop()); return null; }
     rtcMic = meterMic(stream);
     applyMicEnabled();
     if (error === 'mic') { error = ''; emit(true); }
     return rtcMic.track;
-  }, () => { if (alive()) { error = 'mic'; emit(true); } return null; });
+  }, () => { if (alive()) { error = 'mic'; emit(true); } return null; }); // no mic / blocked: you can still listen
   try {
     const joined = await request('chat_rtc_join', { room: myRoom });
     if (!alive()) return;
@@ -349,19 +376,19 @@ async function startRtc() {
     };
     setPeople(joined.people);
     const firstSub = subscribe(lastPeople);
-    subSerial = firstSub.catch(() => {});
+    subSerial = firstSub.catch(() => {}); // room updates queue up behind it (one negotiation at a time)
     const [published] = await Promise.all([
       micReady.then(async track => { if (!track || !alive()) return false; await publish(track); return true; }),
       firstSub.catch(e => { if (alive() && e?.message !== 'realtime_track_rejected') recoverSoon(); }),
     ]);
     if (!alive()) return;
-    if (!published) rtcConnected();
+    if (!published) rtcConnected(); // listen-only: nothing to publish
     clearInterval(turnTimer);
     turnTimer = setInterval(() => request('chat_rtc_ice', { room: myRoom }).then(x => {
       iceServers = x.iceServers || iceServers;
       producer?.setConfiguration({ iceServers });
       consumer?.setConfiguration({ iceServers });
-    }).catch(() => {}), 3 * 60 * 60 * 1000);
+    }).catch(() => {}), 3 * 60 * 60 * 1000); // TURN credentials expire
   } catch (e) {
     if (alive()) leave(rtcErrorText(e));
   }
@@ -382,6 +409,7 @@ function teardownRtc() {
   appliedSig = '';
   announced = false;
 }
+// a peer connection failed: rebuild it (twice at most), staying in the room
 function recoverSoon() {
   if (mode !== 'rtc' || !room || recoveryTimer) return;
   if (recoveryAttempts >= 2) { leave('The voice connection dropped.'); return; }
@@ -419,6 +447,7 @@ async function onVelora(m) {
     case 'error':
       if (m.required_scope === 16384) leave(m.error === 'scope_disabled' || m.disabled_by_admin ? DISABLED_MSG : 'Hyperfocus needs the Nookara Voice permission - log in again.');
       break;
+    // Bonfire SFU signalling (answers to our requests, + who's in the room)
     case 'chat_rtc_joined': case 'chat_rtc_published': case 'chat_rtc_offer': case 'chat_rtc_ready':
       settle(m);
       break;
@@ -429,9 +458,10 @@ async function onVelora(m) {
     case 'chat_rtc_room':
       if (mode === 'rtc' && m.room === room) { setPeople(m.people); dropGoneRemotes(m.people); queueSubscribe(m.people); }
       break;
-    case 'chat_call_state':
+    case 'chat_call_state': // a DM call we're in is over (everyone hung up / never answered)
       if (m.ended && m.room && m.room === room) leave();
       break;
+    // relay
     case 'voice_open':
       send({ type: 'join', room });
       send({ type: 'mute_state', muted, deafened });
@@ -440,6 +470,7 @@ async function onVelora(m) {
       if (mode === 'relay') leave(m.reason === 'scope_disabled' ? DISABLED_MSG : 'Disconnected from the voice server.');
       break;
     case 'voice': if (mode === 'relay') onVoice(m.msg || {}); break;
+    // calls we placed (incoming calls are the launcher's job, not this window's)
     case 'voice_call_ringing': hf.voiceCallEvent({ result: 'ringing', to: m.to }).catch(() => {}); break;
     case 'voice_call_answered': hf.voiceCallEvent({ result: m.accepted ? 'accepted' : 'declined', to: m.by }).catch(() => {}); break;
     case 'voice_call_failed': hf.voiceCallEvent({ result: m.reason, to: m.to }).catch(() => {}); break;
@@ -449,6 +480,7 @@ async function onVelora(m) {
   }
   if (m.type === 'voice_call_ringing') { calling.set(m.callId, m.to); emit(true); }
   if ((m.type === 'voice_call_answered' && !m.accepted) || m.type === 'voice_call_ended') { calling.delete(m.callId); emit(true); }
+  // our DM call wasn't picked up (declined / unreachable) and we're alone in it: hang up, like Bonfire
   const who = String(m.by || m.to || '').toLowerCase();
   if (dmRing && who === dmRing.toLowerCase() && ((m.type === 'voice_call_answered' && !m.accepted) || m.type === 'voice_call_failed')) {
     dmRing = '';
@@ -456,13 +488,14 @@ async function onVelora(m) {
   }
   if (m.type === 'voice_call_answered' && m.accepted && dmRing && who === dmRing.toLowerCase()) dmRing = '';
 }
-const calling = new Map();
+const calling = new Map(); // callId -> who we're ringing
 function onMessage(e) {
   if (e.data instanceof ArrayBuffer) { playAudio(e.data); return; }
   let m;
   try { m = JSON.parse(e.data); } catch { return; }
   onVelora(m);
 }
+// the relay voice server's own messages (relayed by Nookara)
 function onVoice(m) {
   switch (m.type) {
     case 'session':
@@ -512,7 +545,7 @@ async function join(r, name, ring) {
   emit(true);
   await ensureCtx();
   const token = await hf.voiceToken().catch(() => null);
-  if (room !== r) return;
+  if (room !== r) return; // left (or switched rooms) meanwhile
   if (!token) { leave('Log in with Nookara to use voice chat.'); return; }
   const sock = new WebSocket(SERVER);
   ws = sock;
@@ -520,7 +553,7 @@ async function join(r, name, ring) {
   const timer = setTimeout(() => { if (ws === sock && status === 'connecting') leave(mode === 'rtc' ? "Couldn't connect to Bonfire voice." : "Couldn't reach Nookara Voice."); }, mode === 'rtc' ? 25000 : 12000);
   sock.onopen = () => {
     if (ws !== sock) return;
-    sendRaw({ type: 'auth_token', token });
+    sendRaw({ type: 'auth_token', token }); // -> auth_success -> chat_rtc_join (Bonfire) / voice_connect -> voice_open -> join (relay)
   };
   sock.onmessage = onMessage;
   sock.onclose = () => {
@@ -532,7 +565,7 @@ async function join(r, name, ring) {
 
 function leave(reason) {
   const sock = ws;
-  ws = null;
+  ws = null; // before close(), so onclose doesn't run leave() again
   if (sock) {
     try {
       if (sock.readyState === WebSocket.OPEN) {
@@ -572,24 +605,25 @@ hf.on('voiceCmd', c => {
   switch (c?.op) {
     case 'join': join(String(c.room), String(c.name), c.ring ? String(c.ring) : ''); break;
     case 'leave': leave(); break;
-    case 'call': {
+    case 'call': { // ring someone into this room
       const to = String(c.to || '');
-      if (mode === 'rtc' && room && !announced) { ringTo = to; break; }
+      if (mode === 'rtc' && room && !announced) { ringTo = to; break; } // still connecting: ring once we're in
       if (!room || status !== 'connected') { hf.voiceCallEvent({ result: 'not_in_voice', to }).catch(() => {}); break; }
       if (mode === 'rtc') { if (sendRaw({ type: 'voice_call', to, room }) && /^bfc_/.test(room)) dmRing = to; }
       else sendRaw({ type: 'voice_call', to });
       break;
     }
-    case 'prefs':
+    case 'prefs': // per-person volume + mutes, sent by the launcher on join and on every change
       userPrefs = c.prefs && typeof c.prefs === 'object' ? c.prefs : {};
       applyPrefs();
       break;
     case 'sound': {
+      // (this window never throttles, so it's the one that plays call sounds)
       const src = { start: '../assets/sounds/joinVC.mp3', join: '../assets/sounds/joinVC.mp3', leave: '../assets/sounds/leaveVC.mp3' }[c.name];
       if (src) { const a = new Audio(src); a.volume = 0.8; a.play().catch(() => {}); }
       break;
     }
-    case 'devices': {
+    case 'devices': { // voice settings: which mic / speakers to use
       const newIn = String(c.input || ''), newOut = String(c.output || '');
       outputId = newOut;
       applySink();
@@ -615,7 +649,9 @@ hf.on('voiceCmd', c => {
       break;
   }
 });
+// speaking rings: re-send only when something actually changed
 setInterval(() => { if (room) emit(); }, 150);
+// live loudness for the voice HUD (outline grows with volume); idle = no traffic
 let levelsWereZero = true;
 setInterval(() => {
   if (!room || status !== 'connected') return;

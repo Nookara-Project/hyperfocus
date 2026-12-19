@@ -1,3 +1,5 @@
+/* macOS only (preload.js tags <html class="mac">): the native traffic lights replace our own minimise / close
+   buttons, so those hide and the bars leave room for the lights (main.js chrome() puts them at x 16). */
 html.mac #btn-min, html.mac #btn-close, html.mac #lg-min, html.mac #lg-close, html.mac .lg-win { display: none; }
 html.mac #hbar { padding-left: 86px; }
 html.mac #titlebar { padding-left: 86px; }

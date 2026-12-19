@@ -11,7 +11,7 @@ window.ProfileUI = (() => {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = v;
-      else if (k === 'html') n.innerHTML = v;
+      else if (k === 'html') n.innerHTML = v; // icon strings only
       else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
       else n.setAttribute(k, v === true ? '' : v);
     }
@@ -26,6 +26,7 @@ window.ProfileUI = (() => {
     img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
     return img;
   }
+  // Nookara accent colors are user-set: only ever use a plain hex color
   const safeColor = c => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '');
   const colorStyle = c => (safeColor(c) ? `color:${safeColor(c)}` : null);
   function fmtPlaytime(s) {
@@ -39,6 +40,7 @@ window.ProfileUI = (() => {
     return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
   }
   const section = (title, ...kids) => h('div', { class: 'pp-sec' }, h('div', { class: 'pp-sec-h', text: title }), ...kids);
+  // replaceChildren() turns null into the text "null" - skip empty slots
   const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
 
   async function renderProfile(box, name) {
@@ -61,6 +63,7 @@ window.ProfileUI = (() => {
       else if (!p.loggedIn) kids = [h('span', { class: 'pp-note', text: 'log in to add friends' })];
       else if (p.needsRelogin) kids = [h('button', { class: 'btn', text: 'log in again to add friends', onclick: () => hf.login().catch(() => {}) })];
       else if (status === 'friends') {
+        // their game lets friends join (SPEC-profile.md)
         const join = hfp?.playing?.joinable && hfp.playing.joinCode
           ? h('button', { class: 'btn', html: `${ICONS.logIn}<span>join game</span>`, title: `join ${u.username} in ${hfp.playing.name}`, onclick: act(async () => {
             const r = await hf.joinFriend(u.username);
@@ -93,9 +96,13 @@ window.ProfileUI = (() => {
     }
     drawActions(p.friendStatus);
 
+    // Hyperfocus: what they're playing now + playtime per game (server only
+    // lists games that are in the launcher right now)
     const playingId = hfp?.playing?.id;
+    // the game being played goes first, and shows "playing now" in its own row
     const games = (hfp?.games || []).slice().sort((a, b) => (b.id === playingId) - (a.id === playingId));
     const playingInList = !!playingId && games.some(g => g.id === playingId);
+    // a game's achievements: most unlocked (by players) first, hidden ones they don't have last, ties in set order
     const achList = ach => {
       const order = new Map(ach.list.map((a, i) => [a.id, i]));
       return ach.list.slice().sort((x, y) => ((x.hidden && !x.unlocked) - (y.hidden && !y.unlocked)) || ((y.percent || 0) - (x.percent || 0)) || (order.get(x.id) - order.get(y.id)))
@@ -129,6 +136,7 @@ window.ProfileUI = (() => {
               pic(g.icon, g.name, 30, 'pp-icon'),
               h('div', { class: 'pp-game-n' }, g.name, g.rankRequired ? h('span', { class: 'pp-tag', title: `${g.rankRequired} and up`, text: g.rankRequired }) : null),
               h('div', { class: 'pp-dim', text: g.seconds ? `${fmtPlaytime(g.seconds)} ${g.type === 'Game' ? 'played' : 'used'}` : 'no playtime yet' })));
+          // achievements: a progress bar; click it for the list
           if (g.ach?.total) {
             const list = h('div', { class: 'pp-achs' }, ...achList(g.ach));
             box.append(h('button', { class: 'pp-achbar', title: 'show achievements', onclick: () => box.classList.toggle('open') },
@@ -143,7 +151,7 @@ window.ProfileUI = (() => {
       hfSection = section('hyperfocus', h('div', { class: 'pp-dim', text: "no Hyperfocus playtime yet" }));
     }
 
-    const achSection = null;
+    const achSection = null; // (achievements are under each game above)
     const badges = Array.isArray(u.badges) ? u.badges : [];
     const online = u.status ? String(u.status) : '';
     fill(box,
@@ -152,6 +160,7 @@ window.ProfileUI = (() => {
         pic(u.pfp_url, u.username, 64),
         h('div', { class: 'pp-id' },
           h('div', {}, h('span', { class: 'pp-name', text: u.username, style: colorStyle(u.color) }), h('span', { class: 'pp-rank', text: u.rank || 'free' }),
+            // badges: little icons after the name, hover = name + description
             badges.length ? h('span', { class: 'pp-vbadges' }, ...badges.map(b => h('span', { class: 'pp-vbadge', tabindex: '0', 'aria-label': `${b.name}: ${b.description || ''}` },
               b.icon_url ? h('img', { src: /^\//.test(b.icon_url) ? `https://nookara.cc${b.icon_url}` : b.icon_url, alt: '' }) : null,
               h('span', { class: 'pp-vtip' }, h('b', { text: b.name }), h('span', { text: b.description || '' }))))) : null),
@@ -184,6 +193,7 @@ window.ProfileUI = (() => {
     box.replaceChildren(...(rows.length ? [h('div', { class: 'pp-sec-h', text: 'friend requests' }), ...rows] : []));
   }
 
+  // search box + friend requests + the profile you looked up
   function mountPeople(root, { initial } = {}) {
     const input = h('input', { class: 'field pp-search-in', placeholder: 'look up a Nookara username', spellcheck: 'false' });
     const result = h('div', { class: 'pp-result' });

@@ -2,22 +2,31 @@
 /* global hf, ICONS, $, el, S, tab, setTab, toast, apps, libraryList, openGame, iconEl, safeColor, reduceMotion, mdBlocks,
    confirmBox, social, domReady, sGame, artOf, placeTabInk, closeMenus */
 
+// ── the PROFILE tab (SPEC-profile.md) ────────────────────────────────────────
+// Your Nookara profile, Steam-style, in the launcher's own look: a banner (the profile banner, or the star pattern),
+// the big square picture, name in its colour, pronouns, badges, then Most played (playtime + achievement progress) and
+// the Games grid on the left, and status (with Join game), an overview, and friends on the right. Clicking a friend
+// opens THEIR profile here (Back returns); clicking a game opens it in your library, or its store page.
+// Data: hf.profilePage(name) = /account/lookup + /hyperfocus/profile + /badges/user with your token, kept 60 s per name.
+// Newer Nookara fields are optional: lookup friends / friends_count / friends_hidden, hyperfocus library.
 const PF_TTL = 60 * 1000;
 const VELORA_SITE = 'https://nookara.cc';
 const pf = {
-  user: '',
-  name: '',
-  stack: [],
-  cache: new Map(),
-  loading: new Map(),
-  errors: new Map(),
+  user: '',            // who is signed in (somebody else signing in forgets everything)
+  name: '',            // whose profile is open ('' = yours)
+  stack: [],           // where Back goes: [{ name, scroll }]
+  cache: new Map(),    // lowercase name -> { at, data }
+  loading: new Map(),  // lowercase name -> Promise
+  errors: new Map(),   // lowercase name -> message (shown until Try again)
   key: '', keyName: '', shownTab: '', scrollTo: null,
-  more: new Set(),
+  more: new Set(),     // "<name>:games" / ":played" / ":friends" - the lists you opened all the way
 };
 const vlAbs = u => (/^\/[^/]/.test(String(u || '')) ? VELORA_SITE + u : String(u || ''));
 const httpsOnly = u => (/^https:\/\//i.test(String(u || '')) ? String(u) : '');
-const nameColor = c => { const v = safeColor(c); return v && !/^#f{3}(f{3})?$/i.test(v) ? v : ''; };
+const nameColor = c => { const v = safeColor(c); return v && !/^#f{3}(f{3})?$/i.test(v) ? v : ''; }; // (white = "no colour" on Nookara)
 
+// ── people helpers (shared with the Friends tab, friends-tab.js) ─────────────
+// a square picture, or the first letter when there's none / it won't load
 function personPic(url, name, cls) {
   const letter = () => el('span', { class: `${cls} pic-letter`, text: String(name || '?')[0].toUpperCase() });
   if (!url) return letter();
@@ -25,6 +34,7 @@ function personPic(url, name, cls) {
   img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
   return img;
 }
+// a game picture (icon) that falls back to the trophy / gamepad mark
 function smallArt(url, cls, icon = 'controller') {
   const none = () => el('span', { class: `${cls} pic-none`, html: ICONS[icon] });
   if (!url) return none();
@@ -32,10 +42,12 @@ function smallArt(url, cls, icon = 'controller') {
   img.addEventListener('error', () => img.replaceWith(none()), { once: true });
   return img;
 }
+// your friend's live state (the Nookara socket keeps it fresh) - or null when they're not your friend
 function liveFriend(name) {
   const n = String(name || '').toLowerCase();
   return (social?.friends || []).find(f => String(f.username).toLowerCase() === n) || null;
 }
+// a friend's status line: { kind: 'playing' | 'online' | 'offline', text, join }
 function friendStatus(f) {
   const act = f?.activity;
   if (act) {
@@ -45,6 +57,7 @@ function friendStatus(f) {
   }
   return f?.online ? { kind: 'online', text: 'Online' } : { kind: 'offline', text: 'Offline' };
 }
+// "Join game": their game lets friends join (main finds the code; no game = its page + a notice)
 async function joinFriendNow(name, btn) {
   if (btn) btn.disabled = true;
   try {
@@ -55,6 +68,7 @@ async function joinFriendNow(name, btn) {
 }
 const iconBtn = (icon, label, props = {}) => el('button', { ...props, class: `pv-btn ${props.class || ''}`.trim() },
   el('span', { class: 'pv-bi', html: ICONS[icon] }), label ? el('span', { class: 'pv-bl', text: label }) : null);
+// "4.2 hrs" / "35 min"
 function hrs(secs) {
   secs = Math.max(0, Number(secs) || 0);
   if (secs < 3600) return `${Math.max(1, Math.round(secs / 60))} min`;
@@ -63,6 +77,7 @@ function hrs(secs) {
 }
 const minsFor = since => { const s = Math.max(0, (Date.now() - Number(since)) / 1000); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : `${Math.max(1, m)}m`; };
 
+// ── loading ──────────────────────────────────────────────────────────────────
 function loadProfile(name, force = false) {
   const k = name.toLowerCase();
   if (pf.loading.has(k)) return pf.loading.get(k);
@@ -76,9 +91,10 @@ function loadProfile(name, force = false) {
   }, e => { pf.errors.set(k, e.message || String(e)); return null; })
     .finally(() => { pf.loading.delete(k); renderProfileTab(); });
   pf.loading.set(k, p);
-  renderProfileTab();
+  renderProfileTab(); // (the loading state)
   return p;
 }
+// F5 on the tab
 function profileReload() {
   const name = pf.name || S?.account?.username;
   if (!name) return;
@@ -86,6 +102,8 @@ function profileReload() {
   loadProfile(name, true).then(d => { if (d && had) toast('Profile refreshed.', 'ok'); else if (!d && had) toast(pf.errors.get(name.toLowerCase()) || "Couldn't refresh it.", 'err'); });
 }
 
+// ── navigation ───────────────────────────────────────────────────────────────
+// anyone's profile, from anywhere in the launcher window (friends, the friends playing box, a friend's friend...)
 function openProfileTab(name) {
   name = String(name || '').trim();
   if (!name || !S?.account || S.offlineMode) return;
@@ -99,6 +117,7 @@ function openProfileTab(name) {
   }
   if (tab !== 'profile') setTab('profile'); else renderProfileTab();
 }
+// the user tab while you're on it: back to your own, top of the page
 function profileHome() {
   closeMenus();
   pf.stack = [];
@@ -114,9 +133,11 @@ function profileBack() {
   renderProfileTab();
   return true;
 }
+// (gamepad.js: is there anywhere for B to go back to?)
 function profileCanGoBack() { return tab === 'profile' && pf.stack.length > 0; }
 window.profileCanGoBack = profileCanGoBack;
 
+// the top bar: Back, whose profile this is, look anyone up, refresh
 $('#pf-back').innerHTML = ICONS.arrowLeft;
 $('#pf-back').addEventListener('click', () => profileBack());
 document.querySelector('#pf-top .sq-ico').innerHTML = ICONS.search;
@@ -132,6 +153,7 @@ $('#pf-q').addEventListener('keydown', e => {
   } else if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; }
 });
 
+// ── the page ─────────────────────────────────────────────────────────────────
 function pfSkeleton() {
   return [el('div', { class: 'pf-sk' },
     el('div', { class: 'sk pf-sk-banner' }),
@@ -150,6 +172,7 @@ const backOrHome = () => (pf.stack.length
   ? el('button', { class: 'btn ghost', text: 'Go back', onclick: () => profileBack() })
   : null);
 
+// the banner + picture + name block
 function pfHead(d, pres, acts) {
   const u = d.user;
   const color = nameColor(u.color);
@@ -162,7 +185,7 @@ function pfHead(d, pres, acts) {
   } else ban.append(el('span', { class: 'pf-stars' }));
   const country = /^[A-Za-z]{2}$/.test(u.country_code || '') ? u.country_code.toLowerCase() : '';
   let countryName = country.toUpperCase();
-  try { countryName = new Intl.DisplayNames(['en'], { type: 'region' }).of(country.toUpperCase()) || countryName; } catch {  }
+  try { countryName = new Intl.DisplayNames(['en'], { type: 'region' }).of(country.toUpperCase()) || countryName; } catch { /* fine */ }
   const flag = country ? el('img', { class: 'pf-flag', src: `${VELORA_SITE}/assets/flags/${country}.png`, alt: '' }) : null;
   flag?.addEventListener('error', () => flag.remove(), { once: true });
   const badges = (d.badges || u.badges || []).filter(b => b && b.name);
@@ -237,9 +260,11 @@ function pfActions(d, pres) {
   return [...out, web];
 }
 
+// in-game / online / offline for the picture ring + the status box
 function pfPresence(d) {
   const u = d.user, hp = d.hyperfocus || {};
   if (d.me) {
+    // you: what's running here right now (your own launcher knows best)
     const id = S.currentGame && S.running.includes(S.currentGame) ? S.currentGame : S.running[0];
     const a = id && apps().find(x => x.id === id);
     const playing = a ? { id: a.id, name: a.name || a.id, icon: a.icon || '', type: a.type, since: S.playtime?.sessions?.[a.id]?.start || null, state: '' } : null;
@@ -254,6 +279,7 @@ function pfPresence(d) {
   return { kind: playing ? 'playing' : online ? 'online' : 'offline', playing, joinable, gameName: playing?.name || '' };
 }
 
+// a box in the side column (same look as the library's game page side column)
 const sideBox = (icon, title, count, cls, ...body) => el('section', { class: `gv-box ${cls || ''}`.trim() },
   el('div', { class: 'box-h gv-bh' }, el('span', { class: 'bh-ico', html: ICONS[icon] }), el('span', { class: 'grow', text: title }),
     count != null ? el('span', { class: 'gv-bn', text: String(count) }) : null), ...body);
@@ -274,6 +300,7 @@ function pfStatusBox(d, pres) {
         p.since ? el('span', { class: 'pf-now-s', text: `for ${minsFor(p.since)}` }) : null)));
     if (pres.joinable) body.push(el('div', { class: 'pf-now-acts' }, iconBtn('logIn', 'Join game', { class: 'primary wide', onclick: e => joinFriendNow(u.username, e.currentTarget) })));
   }
+  // what else they're doing (Ember activities: music, Discord games...) - not the Hyperfocus game twice
   const others = (Array.isArray(u.activities) ? u.activities : []).filter(a => a && a.name && !(p && String(a.name) === String(p.name))).slice(0, 3);
   const VERB = { playing: 'Playing', listening: 'Listening to', watching: 'Watching', competing: 'Competing in', streaming: 'Streaming' };
   for (const a of others) {
@@ -285,6 +312,7 @@ function pfStatusBox(d, pres) {
   return sideBox(pres.kind === 'playing' ? 'controller' : 'activity', title, null, `pf-status st-${pres.kind}`, el('div', { class: 'pf-status-in' }, ...body));
 }
 
+// overview: hours, games, achievements, member since, local time
 function pfFacts(d, lib, games) {
   const u = d.user, hp = d.hyperfocus || {};
   const total = games.reduce((s, g) => s + (Number(g.seconds) || 0), 0);
@@ -305,12 +333,13 @@ function pfFacts(d, lib, games) {
   return el('div', { class: 'sp-facts pf-facts' }, ...rows);
 }
 
+// about: the bio (Nookara's markdown, the same renderer as the notice board) + website / linked accounts
 function pfAbout(d) {
   const u = d.user;
   const links = [];
   if (/^https?:\/\//i.test(u.website || '')) {
     let host = u.website;
-    try { host = new URL(u.website).hostname.replace(/^www\./, ''); } catch {  }
+    try { host = new URL(u.website).hostname.replace(/^www\./, ''); } catch { /* fine */ }
     links.push(['website', host, u.website]);
   }
   const PN = { github: 'GitHub', discord: 'Discord', fluxer: 'Fluxer', spotify: 'Spotify' };
@@ -325,6 +354,7 @@ function pfAbout(d) {
         el('span', { class: 'pf-link-i', html: ICONS.social[kind] || ICONS.social.link }), el('span', { class: 'pf-link-t', text })))) : null));
 }
 
+// a game's art: the launcher's own cover (or the store's) if we know the game, else the star pattern
 function gameArt(g) {
   const ok = v => (/^(https:|file:|data:image\/)/i.test(String(v || '')) ? String(v) : '');
   const a = apps().find(x => x.id === g.id);
@@ -343,6 +373,7 @@ function artBox(g, cls) {
 }
 const yours = id => libraryList().some(a => a.id === id);
 
+// Most played: playtime + achievement progress (the game being played first)
 function pfPlayed(d, games, pres) {
   if (!games.length) return null;
   const key = `${d.user.username.toLowerCase()}:played`;
@@ -377,6 +408,7 @@ function pfPlayed(d, games, pres) {
       el('span', { text: all ? 'Show less' : `Show all ${list.length} played` }), el('span', { class: `aw-chev${all ? ' up' : ''}`, html: ICONS.right })) : null);
 }
 
+// the Games grid: their library (Nookara's "library", or what they've played on an older server)
 function pfLibrary(d, lib) {
   const key = `${d.user.username.toLowerCase()}:games`;
   const all = pf.more.has(key);
@@ -404,11 +436,12 @@ function pfLibrary(d, lib) {
       el('span', { text: all ? 'Show less' : `Show all ${lib.length} games` }), el('span', { class: `aw-chev${all ? ' up' : ''}`, html: ICONS.right })) : null);
 }
 
+// friends: online first when the launcher knows (your own friends' presence), then A-Z
 function pfFriends(d) {
   const u = d.user;
   let list = Array.isArray(u.friends) ? u.friends : null;
   let count = list ? Number(u.friends_count ?? list.length) || list.length : 0;
-  if (!list && d.me && !u.friends_hidden && social?.friends) {
+  if (!list && d.me && !u.friends_hidden && social?.friends) { // (an older Nookara: your own list from the launcher)
     list = social.friends.map(f => ({ username: f.username, pfp_url: f.pfp, color: f.color }));
     count = list.length;
   }
@@ -441,6 +474,7 @@ function pfFriends(d) {
       el('span', { text: all ? 'Show less' : `Show all ${count}` }), el('span', { class: `aw-chev${all ? ' up' : ''}`, html: ICONS.right })) : null);
 }
 
+// a friends-only profile you can't see
 function pfPrivate(d, pres) {
   const u = d.user;
   return [...pfHead(d, { ...pres, kind: 'offline' }, pfActions(d, { ...pres, joinable: false })),
@@ -455,6 +489,7 @@ function pfPage(d) {
   if (u.private) return pfPrivate(d, pfPresence(d));
   const pres = pfPresence(d);
   const games = Array.isArray(hp.games) ? hp.games.filter(g => g && g.id) : [];
+  // their library: Nookara's list (newer servers) - otherwise what they've played
   const lib = (Array.isArray(hp.library) ? hp.library : games.filter(g => Number(g.seconds) > 0)).filter(g => g && g.id);
   const played = games.filter(g => Number(g.seconds) > 0 || g.ach?.unlocked);
   return [...pfHead(d, pres, pfActions(d, pres)),
@@ -507,6 +542,7 @@ function renderProfileTab(force) {
   pf.scrollTo = null;
 }
 
+// the user tab in the top bar: your square picture + name
 let meTabKey = '';
 function renderMeTab() {
   const btn = document.querySelector('.mtab[data-tab="profile"]');

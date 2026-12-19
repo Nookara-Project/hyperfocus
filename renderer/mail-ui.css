@@ -1,3 +1,4 @@
+/* Shared instant-messenger component (overlay + Messages window). */
 .mail-ui { display: flex; gap: 12px; height: 100%; min-height: 0; }
 .mail-side { width: 290px; flex: none; }
 .mail-tabs { display: flex; align-items: center; flex: none; background: rgba(14, 14, 16, .55); border-bottom: 1px solid var(--vl-border); padding: 4px; }
@@ -8,7 +9,7 @@
 .mail-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px; text-align: left; border: 1px solid var(--gray); background: transparent; }
 .mail-item:hover { background: var(--orange); }
 .mail-item.on { background: var(--almostwhite); border-color: var(--palegreen); }
-.mail-item.unread b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; vertical-align: 1px; border-radius: 50%; background: var(--vl); }
+.mail-item.unread b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; vertical-align: 1px; border-radius: 50%; background: var(--vl); } /* unread: a dot, not a symbol */
 .mi-text { flex: 1; min-width: 0; }
 .mi-top { display: flex; justify-content: space-between; gap: 6px; }
 .mi-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -48,6 +49,7 @@
 .chat-pending .m-x svg { width: 13px; height: 13px; }
 .mail-main.dragover { outline: 2px dashed var(--palegreen); outline-offset: -4px; }
 
+/* media embeds + links inside bubbles */
 .chat-media { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
 .chat-body + .chat-media { margin-top: 6px; }
 .chat-img { display: block; max-width: 100%; max-height: 260px; border: 1px solid var(--gray); border-radius: 4px; background: var(--orange); cursor: zoom-in; }
@@ -55,9 +57,11 @@
 .chat-audio { display: block; width: 280px; max-width: 100%; }
 .chat-link { color: var(--pink); text-decoration: underline dotted; cursor: pointer; overflow-wrap: anywhere; }
 
+/* chat header name opens their profile in the launcher */
 .chat-who { cursor: pointer; }
 .chat-who:hover { text-decoration: underline dotted; }
 
+/* voice chat: invite button in the chat header + the invite widget */
 .chat-voice { margin-left: auto; height: 28px; display: flex; align-items: center; gap: 5px; }
 .chat-voice svg { width: 15px; height: 15px; }
 .voice-invite { display: flex; flex-direction: column; gap: 6px; min-width: 210px; padding: 8px; border: 1px solid var(--palegreen); border-radius: 4px; background: var(--almostwhite); }
@@ -74,6 +78,7 @@
 .game-invite .vi-top svg { color: var(--st-playing, #cba6f7); }
 .vi-game { color: var(--darkbrown); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* "X is typing" */
 .chat-typing { flex: none; height: 18px; padding: 1px 12px 0; display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--palegreen); background: var(--orange); }
 .chat-dots { display: inline-flex; gap: 3px; }
 .chat-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--palegreen); animation: chat-dot 1s infinite ease-in-out; }
@@ -88,6 +93,7 @@
 .mail-flash { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; padding: 6px 12px; background: var(--cream); border: 1px solid var(--vl-border); box-shadow: var(--vl-shadow); }
 .mail-flash.err { color: var(--light-red); }
 
+/* friends in the chat list: outline = what they're up to (blue online, purple playing, grey offline) */
 .mail-item .mi-st-online { outline: 2px solid var(--st-online); outline-offset: 1px; }
 .mail-item .mi-st-playing { outline: 2px solid var(--st-playing); outline-offset: 1px; box-shadow: 0 0 6px -1px var(--st-playing); }
 .mail-item .mi-st-offline { outline: 2px solid var(--st-offline); outline-offset: 1px; }
@@ -97,7 +103,9 @@
 .mi-status b { font-weight: 700; }
 .mail-group { padding: 6px 4px 1px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--lightbrown); }
 .mail-group:first-child { padding-top: 2px; }
+/* chat switched off by an administrator */
 .chat-input.chat-off { opacity: .55; cursor: not-allowed; font-style: italic; }
+/* group chats */
 .group-pic { display: grid; place-items: center; background: var(--purple); color: #000; }
 .group-pic svg { width: 60%; height: 60%; }
 .chat-from { display: block; font-size: 11px; font-weight: 700; color: var(--palegreen); margin-bottom: 2px; }
@@ -114,6 +122,7 @@
 .gp-picks { display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow-y: auto; padding: 4px; border: 1px solid var(--gray); }
 .gp-pick { display: flex !important; flex-direction: row !important; align-items: center; gap: 6px; }
 
+/* Bonfire extras in DMs + group chats (read-only): replies, reactions, custom emojis, older messages */
 .chat-older { align-self: center; margin: 2px auto 6px; }
 button.chat-older { height: 24px; padding: 0 10px; font-size: 11px; }
 .chat-reply { display: flex; align-items: center; gap: 4px; max-width: 100%; margin-bottom: 4px; padding-left: 6px; border-left: 2px solid var(--gray); font-size: 11px; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

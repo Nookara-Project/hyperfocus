@@ -1,3 +1,4 @@
+/* voice chat panel (launcher sidebar box + overlay widget) */
 .vc { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px; }
 .vc-create { height: 28px; display: flex; align-items: center; justify-content: center; gap: 6px; }
 .vc-create svg, .vc-ctrls svg { width: 15px; height: 15px; }
@@ -13,6 +14,7 @@
 .vc-users { display: flex; flex-direction: column; gap: 3px; max-height: 210px; overflow-y: auto; }
 .vc-user { display: flex; flex-direction: column; padding: 2px 4px; }
 .vc-top { display: flex; align-items: center; gap: 7px; }
+/* per-person volume (50-200%, saved) + mute-just-for-me */
 .vc-mini { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; color: var(--lightbrown); }
 .vc-mini:hover { background: var(--gray); color: var(--darkbrown); }
 .vc-mini.danger { color: var(--light-red); }
@@ -38,10 +40,12 @@
 .vc-note { font-size: 11px; color: var(--online); }
 .vc-friend .vc-mini { height: 22px; padding: 0 8px; font-size: 11px; flex: none; }
 .vc-friend:hover { background: transparent; }
+/* someone we're calling into the room: greyed out, blue ring breathing in and out */
 .vc-user.ringing { opacity: .55; }
 .vc-user.ringing .pfp { outline: 2px solid #89b4fa; animation: vc-ring 1.2s ease-in-out infinite; }
 @keyframes vc-ring { 0%, 100% { outline-offset: 1px; outline-width: 2px; } 50% { outline-offset: 5px; outline-width: 3px; } }
 .vc-ringing { font-size: 11px; color: #89b4fa; }
+/* voice settings */
 .vc-settings { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--gray); background: var(--almostwhite); }
 .vc-set { display: flex; flex-direction: column; gap: 3px; }
 .vc-set select { width: 100%; }

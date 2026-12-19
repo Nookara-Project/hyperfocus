@@ -1,10 +1,18 @@
+/* Hyperfocus launcher window - shared site styles live in base.css.
+   Layout (1.3.33): a top bar with the STORE / LIBRARY tabs; LIBRARY = your games as a list on the left and the
+   selected game's page on the right (1.3.33-beta.2, Steam-library style: hero, play bar, notice board + side column -
+   "the game view" at the end of this file).
+   The top bar, the list, the sign-in gate and the store are styled in store.css. */
 @import url("base.css");
 
+/* ── frame + stars ─────────────────────────────────────── */
 #frame {
   position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px; overflow: hidden;
   background: var(--bg); border: 2px solid var(--orange); border-radius: 8px;
   transition: transform .22s cubic-bezier(.2, .8, .2, 1), filter .25s ease;
 }
+/* star tile is 102.9067px square: the layer is one tile bigger up/left and slides
+   one tile diagonally, so the loop is seamless. transform-only = cheap to animate */
 #frame::before, #bg.default::before {
   content: ""; position: absolute; top: -102.9067px; left: -102.9067px; right: 0; bottom: 0;
   pointer-events: none; z-index: 0; background: url("../assets/stars.svg") repeat;
@@ -16,13 +24,17 @@ body.away #frame::before, body.away #bg.default::before, body.away #library::bef
 body.fx-out #frame { transform: scale(.985); }
 body.modal-open #frame { filter: blur(3px) brightness(.55); }
 
+/* ── the library list (left) lives in store.css ───────── */
+
+/* ── stage: the game's full cover ──────────────────────── */
 #stage { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--cream); border: 2px solid var(--orange); }
 #bg { position: absolute; inset: 0; }
 #bg.default::before { opacity: .6; }
 #bg img, #bg video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity .6s ease, transform 1s ease; }
 #bg .show { opacity: 1; transform: none; }
+/* darken the top + bottom a touch so the logo, buttons and notices stay readable */
 #shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(17,17,27,.45), transparent 22%, transparent 62%, rgba(17,17,27,.55)); }
-#drag { position: absolute; top: 0; left: 0; right: 0; height: 64px; z-index: 5; }
+#drag { position: absolute; top: 0; left: 0; right: 0; height: 64px; z-index: 5; } /* grab here to move the window (renderer/drag.js) */
 
 #media-zone { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 240px; height: 58px; display: flex; justify-content: center; padding-top: 10px; z-index: 22; -webkit-app-region: no-drag; }
 #media-toggle { display: flex; gap: 2px; padding: 2px; height: 32px; background: var(--cream); border: 2px solid var(--orange); opacity: 0; transform: translateY(-6px); transition: opacity .18s, transform .2s; pointer-events: none; }
@@ -31,7 +43,9 @@ body.modal-open #frame { filter: blur(3px) brightness(.55); }
 #media-toggle button svg { width: 17px; height: 17px; }
 #media-toggle button.on { background: var(--palegreen); color: #000; }
 
-#topbar { position: relative; z-index: 30; display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+
+/* ── top bar (account, music, settings, window) ────────── */
+#topbar { position: relative; z-index: 30; display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; } /* (in the top bar, store.css) */
 .rbtn {
   position: relative; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 2px;
   border: 2px solid var(--orange); background: rgba(24, 24, 37, .88); color: var(--darkbrown);
@@ -57,12 +71,17 @@ body.modal-open #frame { filter: blur(3px) brightness(.55); }
 .avatar { width: 24px; height: 24px; flex: none; object-fit: cover; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #000; }
 #account-menu { top: calc(100% + 4px); right: 0; }
 
+/* music: mute button, volume slider pops out on hover */
 #vol-wrap { position: relative; }
 #vol-pop { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); padding-top: 6px; opacity: 0; pointer-events: none; transition: opacity .15s; }
 #vol-wrap:hover #vol-pop, #vol-wrap.dragging #vol-pop { opacity: 1; pointer-events: auto; }
 .vol-inner { width: 180px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--cream); border: 2px solid var(--orange); box-shadow: 4px 4px 0 rgba(0,0,0,.35); }
 #vol-val { width: 30px; text-align: right; font-size: 12px; color: var(--lightbrown); }
 
+
+
+
+/* screenshot viewer */
 .viewer { width: min(980px, calc(100vw - 80px)); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .viewer [hidden] { display: none !important; }
 .sv-stage { position: relative; height: min(520px, calc(100vh - 220px)); display: grid; place-items: center; background: #11111b; border: 2px solid var(--orange); }
@@ -82,6 +101,8 @@ body.modal-open #frame { filter: blur(3px) brightness(.55); }
 .sv-link .field { font-family: Consolas, monospace; font-size: 12px; }
 .sv-link .btn { height: 26px; }
 
+
+/* hover card on game buttons + the play button: version + update status */
 #hover-card {
   position: fixed; z-index: 90; width: 240px; pointer-events: none;
   background: var(--cream); border: 2px solid var(--orange); box-shadow: 4px 4px 0 rgba(0,0,0,.4); animation: hc-in .14s ease;
@@ -104,12 +125,14 @@ body.modal-open #frame { filter: blur(3px) brightness(.55); }
 .spin { animation: spin 1s linear infinite; transform-origin: 50% 50%; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ── all games ─────────────────────────────────────────── */
 #library { position: absolute; inset: 0; z-index: 25; overflow: hidden; background: var(--cream); animation: lib-in .25s ease; }
 #library::before { opacity: .45; }
 @keyframes lib-in { from { opacity: 0; } to { opacity: 1; } }
 #library > * { position: relative; z-index: 1; }
 #lib-head { padding: 22px 28px 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 #btn-browse { height: 30px; font-weight: 700; }
+/* section headings in all games + the divider before community games in the bar */
 .lib-sec { grid-column: 1 / -1; margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--palegreen); border-bottom: 1px dotted var(--gray); padding-bottom: 4px; }
 .lib-sec:first-child { margin-top: 0; }
 .side-sep { flex: none; width: 36px; height: 2px; background: var(--gray); margin: 2px 0; }
@@ -143,13 +166,15 @@ body.modal-open #frame { filter: blur(3px) brightness(.55); }
 .lib-card .pin:hover { opacity: 1; background: var(--gray); color: var(--pink); }
 .lib-card .pin.on { opacity: 1; color: var(--pink); }
 .lc-prog { position: absolute; left: 8px; right: 8px; top: 8px; }
+/* chunky block progress bar while downloading / updating */
 .row-prog { height: 12px; padding: 1px; border: 1px solid var(--gray); background: var(--orange); }
 .row-prog i { display: block; height: 100%; width: 0; transition: width .3s linear; background: repeating-linear-gradient(90deg, var(--palegreen) 0 7px, transparent 7px 9px); }
 .st-paused .row-prog i, .st-paused .btn-prog i { background: repeating-linear-gradient(90deg, var(--gray) 0 7px, transparent 7px 9px); }
 .st-verifying .row-prog i, .st-installing .row-prog i, .st-verifying .btn-prog i, .st-installing .btn-prog i { animation: blocks-pulse 1s ease-in-out infinite; }
 @keyframes blocks-pulse { 50% { opacity: .45; } }
-body.lib-open #gv { visibility: hidden; }
+body.lib-open #gv { visibility: hidden; } /* (under the grid: not a controller target either) */
 
+/* ── empty / offline ───────────────────────────────────── */
 #empty { position: absolute; inset: 0; z-index: 20; background: var(--cream); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 30px; }
 #empty img { width: 64px; image-rendering: pixelated; }
 #empty h2 { margin: 0; }
@@ -157,6 +182,7 @@ body.lib-open #gv { visibility: hidden; }
 ul.stats { margin: 0; padding: 6px 6px 6px 24px; overflow-y: auto; }
 ul.stats li { padding: 2px 0; overflow-wrap: anywhere; }
 
+/* ── menus, modals, toasts - sidebar-box style ─────────── */
 .menu {
   position: absolute; z-index: 40; min-width: 200px; padding: 2px; background: var(--cream); border: 2px solid var(--orange);
   box-shadow: 4px 4px 0 rgba(0,0,0,.35);
@@ -197,6 +223,7 @@ ul.stats li { padding: 2px 0; overflow-wrap: anywhere; }
 .dialog p { margin: 0 0 14px; line-height: 1.45; white-space: pre-line; }
 .dialog .acts { display: flex; justify-content: flex-end; gap: 8px; }
 .dialog .acts .btn { height: 26px; }
+/* game permission request */
 .dialog.gp { width: 430px; }
 .gp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .gp-head p { margin: 0; }
@@ -224,12 +251,15 @@ ul.stats li { padding: 2px 0; overflow-wrap: anywhere; }
 .toast.ok::before { color: #a6e3a1; }
 .toast.err::before { color: var(--light-red); }
 
+/* ── opening: the corner icon sits on the stars; halfway through launch.mp3 it zooms
+   in + fades out, then the launcher just appears (no other animations) ──── */
 #frame > #splash { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; }
-#splash img { width: 320px; height: 320px; }
+#splash img { width: 320px; height: 320px; } /* assets/velora.png: the Nookara mark (1024px), scaled down smoothly */
 body.intro-out #splash img { animation: splash-out .5s cubic-bezier(.55, 0, .75, .2) forwards; }
 @keyframes splash-out { to { opacity: 0; transform: scale(1.5); } }
 body.intro #hbar, body.intro #body { opacity: 0; }
 
+/* ── can't reach the server / Offline Mode ─────────────────────────────── */
 #frame > #offline-gate { position: absolute; inset: 0; z-index: 55; display: grid; place-items: center; background: rgba(17, 17, 27, .82); }
 #frame > #offline-gate[hidden] { display: none; }
 .og-box { width: 440px; max-width: calc(100% - 40px); padding: 24px 28px 22px; text-align: center; background: var(--cream); border: 2px solid var(--orange); box-shadow: 6px 6px 0 rgba(0, 0, 0, .4); }
@@ -248,6 +278,7 @@ body.hold-ui #hbar, body.hold-ui #body { opacity: 0; pointer-events: none; }
 #frame > #connecting { position: absolute; inset: 0; z-index: 55; display: grid; place-items: center; color: var(--lightbrown); font-size: 13px; pointer-events: none; }
 #frame > #connecting[hidden] { display: none; }
 
+/* ── console (big screen) mode ────────────────────────── */
 #btn-console.active { color: var(--pink); border-color: var(--pink); }
 body.console-mode #frame { border-radius: 0; border: 0; padding-bottom: 58px; }
 body.console-mode #btn-min { display: none; }
@@ -268,11 +299,13 @@ body.console-mode #pad-cursor { border-width: 3px; }
 .pg-bumper, .pg-start { background: var(--gray); color: var(--darkbrown); border-radius: 0; }
 .pg svg { width: 14px; height: 14px; display: block; }
 
+/* "doesn't support controllers" strip under the play bar */
 #pad-warn { display: flex; align-items: center; gap: 8px; padding: 6px 16px; font-size: 12px; line-height: 1.3; color: #fff; background: rgba(194, 106, 106, .85); }
 #pad-warn[hidden] { display: none; }
 #pad-warn .pw-ico { display: grid; flex: none; }
 #pad-warn .pw-ico svg { width: 16px; height: 16px; }
 
+/* owner dashboard */
 .dash { display: flex; flex-direction: column; gap: 10px; min-width: 560px; }
 .dash-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .dash-card { display: flex; flex-direction: column; padding: 10px; border: 2px solid var(--orange); background: rgba(17, 17, 27, .6); }
@@ -288,18 +321,23 @@ body.console-mode #pad-cursor { border-width: 3px; }
 .dash-d { font-size: 11px; color: var(--lightbrown); }
 .dash-key { display: flex; gap: 14px; font-size: 11px; padding: 6px; color: var(--lightbrown); }
 .dash-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; }
+/* right-click game menu */
 #ctx-menu { position: fixed; z-index: 200; }
+/* settings > developer */
 .dev-tool .grow { display: flex; flex-direction: column; }
+/* beta builds: "you're on a beta" strip, top centre */
 #beta-banner { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 90; padding: 2px 12px; font-size: 12px; white-space: nowrap;
   background: #f9e2af; color: #11111b; border: 2px solid #11111b; border-top: 0; -webkit-app-region: no-drag; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 #beta-banner[hidden] { display: none; }
 #beta-banner b { text-transform: uppercase; letter-spacing: 1px; }
 #beta-banner a { color: #11111b; font-weight: 700; text-decoration: underline; }
+/* install window (pick a folder) */
 .iw { min-width: 460px; }
 .iw-row { display: flex; align-items: center; gap: 8px; }
 .iw-path { flex: 1; min-width: 0; padding: 6px 8px; background: rgba(17, 17, 27, .7); border: 1px solid var(--gray); overflow-wrap: anywhere; font-size: 12px; }
 .iw .hint.warn { color: var(--light-red); }
 .iw .opt[hidden] { display: none; }
+/* save data cloud: the conflict question */
 .cc { max-width: 560px; }
 .cc-row { display: flex; gap: 10px; }
 .cc-pick { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; text-align: left;
@@ -309,16 +347,23 @@ body.console-mode #pad-cursor { border-width: 3px; }
 .cc-pick:hover { border-color: var(--palegreen); }
 .cc-pick.primary { border-color: #89b4fa; }
 
+
+/* ══ Nookara theme (1.3.26): the launcher in nookara.cc's look ══════════════════════════
+   Thin #292930 borders, square corners, top-lit gradient panels, soft shadows instead of the old
+   offset ones, the account's accent colour (--vl) for highlights, and Nookara's slide / fade motion.
+   (The colours themselves come from base.css's variables.) */
 #frame { background: var(--bg); border: 1px solid var(--vl-border); border-radius: 0; }
 #frame::before, #bg.default::before { opacity: .14; }
 #library::before { opacity: .14; }
 .modal-back { border-radius: 0; }
 
+/* the cover */
 #stage { background: var(--vl-surface); border: 1px solid var(--vl-border); }
 #app-title { font-weight: 800; letter-spacing: -.02em; text-shadow: 0 2px 18px rgba(0,0,0,.65); }
 #media-toggle { background: var(--vl-box-a); border: 1px solid var(--vl-border-2); }
 #media-toggle button.on { background: var(--vl); color: var(--vl-ink); }
 
+/* top bar */
 .rbtn, .acct { border: 1px solid var(--vl-border-2); border-radius: 0; background: rgba(21, 21, 23, .86); transition: background .15s, border-color .15s, color .15s; }
 .rbtn:hover { background: var(--vl-surface-3); border-color: var(--vl); color: var(--darkbrown); }
 .rbtn.close:hover { background: var(--light-red); border-color: var(--light-red); color: #fff; }
@@ -334,6 +379,7 @@ body.console-mode #pad-cursor { border-width: 3px; }
 .hc-type { border-color: var(--vl-border-2); }
 .hc-rows .upd { color: var(--vl); }
 
+/* all games */
 #library { background: var(--vl-bg); }
 #library:not([hidden]) { animation: vl-lib-in .32s var(--vl-ease); }
 #library.closing { animation: vl-lib-out .2s ease-in forwards; }
@@ -358,6 +404,7 @@ body.console-mode #pad-cursor { border-width: 3px; }
 .lib-card .pin.on { color: var(--vl); }
 .row-prog { border: 1px solid var(--vl-border-2); background: var(--vl-bg); }
 
+/* menus, modals, toasts */
 .menu { padding: 4px 0; background: var(--vl-box); border: 1px solid var(--vl-border-2); box-shadow: var(--vl-shadow); }
 .menu:not([hidden]) { animation: vl-menu .16s ease-out; }
 .menu button { padding: 7px 12px; border-left: 3px solid transparent; transition: background .12s; }
@@ -375,6 +422,7 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 .toast.ok { border-left-color: var(--online); }
 .toast.err { border-left-color: var(--light-red); }
 
+/* settings: Nookara's side menu (accent bar on the current one) */
 .s-nav { background: var(--vl-surface); border: 1px solid var(--vl-border); padding: 6px 0; }
 .s-nav button { background: transparent; border: 0; border-left: 3px solid transparent; color: var(--lightbrown); font-weight: 600; padding: 8px 12px; transition: background .12s, color .12s; }
 .s-nav button::first-letter { text-transform: uppercase; }
@@ -401,6 +449,7 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 .sv-nav { border: 1px solid var(--vl-border-2); background: var(--vl-box-a); }
 .sv-nav:hover { color: var(--vl); border-color: var(--vl); }
 
+/* offline / empty / banners */
 .og-box { background: var(--vl-box); border: 1px solid var(--vl-border-2); box-shadow: 0 24px 70px rgba(0,0,0,.55); animation: vl-pop .3s var(--vl-ease); }
 #og-offline, #ob-reconnect { color: var(--vl); text-decoration: none; }
 #offline-banner { background: var(--vl-box-a); border: 1px solid var(--vl-border-2); }
@@ -414,6 +463,9 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 .btn-ico { display: grid; }
 .btn-ico svg { width: 14px; height: 14px; }
 
+/* ══ game betas ═══════════════════════════════════════════════════════════════════════════════
+   Pick a beta in a game's settings and Play splits: #play = the release, #play-beta = the beta
+   (peach, dark text). #gbeta-notice is the slim line under the play bar. Square corners, thin borders. */
 :root { --beta: #fab387; --beta-ink: #1e1e2e; }
 #play-beta {
   position: relative; overflow: hidden; height: 52px; min-width: 200px; padding: 0 26px;
@@ -430,6 +482,7 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 #play-beta-ico { width: 22px; height: 22px; display: grid; place-items: center; }
 #play-beta-ico svg { width: 22px; height: 22px; }
 #play-beta-label { font-variant-numeric: tabular-nums; }
+/* both halves: a bit tighter so the pair isn't huge; long beta names get cut off with an ellipsis */
 #play-row.split #play, #play-row.split #play-beta { flex: 1 1 auto; min-width: 150px; padding: 0 16px; font-size: 16px; }
 #play-row.split #play-label, #play-beta-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
 
@@ -444,6 +497,7 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 .gbn-txt b { color: var(--beta); font-size: 13px; }
 .gbn-notes { color: var(--lightbrown); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
+/* game settings window (betas) */
 .dialog.gs { width: 480px; }
 .gs-h { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; color: var(--lightbrown); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .gs-h svg { width: 14px; height: 14px; display: block; color: var(--beta); }
@@ -455,6 +509,7 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 .gs-row .btn { flex: none; height: 26px; }
 .gs-row .tag { background: var(--beta); color: var(--beta-ink); }
 .gs-notes { white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* community games' Nookara login (what you answered its permission prompt) */
 .gs-vh svg { width: 15px; height: 15px; }
 .gs-login + .gs-h { margin-top: 16px; }
 .gs-login .gs-row { align-items: center; }
@@ -462,6 +517,8 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 .gs-lstate.ok { color: var(--online); }
 .gs-lstate.no { color: #e08a8a; }
 
+/* ══ early access / coming soon ═══════════════════════════════════════════════════════════════
+   Flat colour tags (dark ink): --early = early access, --soon = coming soon. Square, no gradients. */
 :root { --early: #94e2d5; --soon: #89b4fa; --stage-ink: #11111b; }
 #stage-badge {
   flex: none; height: 24px; padding: 0 9px 0 6px; display: inline-flex; align-items: center; gap: 6px;
@@ -470,10 +527,11 @@ body.modal-open #frame { filter: blur(3px) brightness(.6); }
 }
 #stage-badge.early { background: var(--early); }
 #stage-badge.soon { background: var(--soon); }
-#stage-badge.win { background: #2b2b33; color: #e4e4e7; }
+#stage-badge.win { background: #2b2b33; color: #e4e4e7; } /* macOS: "Windows only" */
 #stage-badge[hidden] { display: none; }
 .sb-ico { display: grid; }
 .sb-ico svg { width: 14px; height: 14px; display: block; }
+/* library card: a tag flush in the top-right corner (the busy bar drops below it) */
 .lc-stage { position: absolute; top: 0; right: 0; z-index: 2; padding: 2px 7px; border-radius: 0; color: var(--stage-ink); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
 .lc-stage.early { background: var(--early); }
 .lc-stage.soon { background: var(--soon); }
@@ -483,6 +541,9 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .hc-rows .hc-stage.early { color: var(--early); }
 .hc-rows .hc-stage.soon { color: var(--soon); }
 
+/* ══ game trailer ═════════════════════════════════════════════════════════════════════════════
+   "Watch trailer" sits in the hero, next to the stage badge under the logo; the player is a
+   big modal: title bar (game + X) over a black video. Flat, square, no gradients. */
 #trailer-btn {
   flex: none; height: 30px; padding: 0 13px 0 9px; display: inline-flex; align-items: center; gap: 8px;
   border-radius: 0; background: var(--vl-box-a); border: 1px solid var(--vl-border-2); color: var(--darkbrown);
@@ -499,8 +560,15 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .tr-err { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .85); color: var(--lightbrown); font-size: 14px; pointer-events: none; }
 .tr-err[hidden] { display: none; }
 
+/* ══ the game view (1.3.33-beta.2) ════════════════════════════════════════════════════════════
+   Steam's library game page in the Nookara look: #gv scrolls; #hero = the cover (picture / video) with the logo
+   bottom-left; #play-wrap = the play bar (sticks to the top while you scroll): Play on the left, inline stats,
+   small square buttons on the right; #cloud-chip = the cloud-save tag over Play; #gv-notes = slim lines (beta / controller); #gv-body = the
+   notice board (posts) + a side column of boxes. Square corners, thin borders, dark shading only over real
+   pictures (no gradient placeholders: no cover = the star pattern). */
 #gv { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; container-type: inline-size; scroll-padding-top: 86px; }
 
+/* hero */
 #hero { position: relative; height: clamp(230px, 40vh, 360px); overflow: hidden; background: var(--vl-bg); border-bottom: 1px solid var(--vl-border); }
 #shade { position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(14,14,16,.45) 0%, rgba(14,14,16,0) 26%, rgba(14,14,16,0) 42%, rgba(14,14,16,.86) 100%),
@@ -516,6 +584,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 #hero-in.gv-in, #gv-body.gv-in { animation: vl-in .4s var(--vl-ease) both; }
 #gv-body.gv-in { animation-delay: .05s; }
 
+/* the play bar */
 #play-wrap {
   position: sticky; top: 0; z-index: 12; display: flex; align-items: center; gap: 18px; min-height: 78px; padding: 12px 16px;
   background: var(--vl-box); border-bottom: 1px solid var(--vl-border); box-shadow: 0 10px 22px rgba(0,0,0,.28);
@@ -556,17 +625,21 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .st-bar > i { display: block; height: 100%; width: 0; background: var(--vl); transition: width .4s var(--vl-ease); }
 #st-ach.perfect .v { color: #f9e2af; }
 #st-ach.perfect .st-bar > i { background: #f9e2af; }
-#play-stats .st.fit-out { display: none; }
+#play-stats .st.fit-out { display: none; } /* (no room: fitStats drops whole stats instead of cutting one off) */
+/* fitStats, step 1: tighter - slimmer stats + gaps */
 #play-wrap.tight { gap: 12px; }
 #play-wrap.tight #play-stats .st { padding: 2px 10px; }
 #play-wrap.tight .st-bar { width: 40px; }
 #play-wrap.tight #play-sub { max-width: 140px; }
+/* step 2: the split Play's beta half gets a shorter label ("Play V6 Be...") */
 #play-wrap.squeeze #play-row.split #play, #play-wrap.squeeze #play-row.split #play-beta { min-width: 0; padding: 0 14px; }
 #play-wrap.squeeze #play-row.split #play-beta-label { max-width: 84px; }
+/* step 4: the stats get their own slim row under the buttons */
 #play-wrap.wrap { flex-wrap: wrap; row-gap: 10px; }
 #play-wrap.wrap #play-stats { order: 5; flex: 1 0 100%; padding-top: 9px; border-top: 1px solid var(--vl-border); }
 #play-wrap.wrap #play-stats .st { gap: 3px; }
-#play-wrap.wrap.stuck #cloud-chip:not(.warn) { display: none; }
+#play-wrap.wrap.stuck #cloud-chip:not(.warn) { display: none; } /* (it would sit on the stats row - errors stay) */
+/* the save data cloud tag: just above Play, under the bar while it's stuck to the top */
 #cloud-chip {
   position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 3; max-width: min(440px, 70cqi); height: 24px; padding: 0 10px 0 8px;
   display: flex; align-items: center; gap: 7px; white-space: nowrap; font-family: var(--font); font-size: 11.5px; font-weight: 600;
@@ -599,11 +672,14 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 #play-menu, #links-menu { position: fixed; z-index: 60; }
 #links-menu .sl-ico { display: grid; }
 #links-menu .sl-ico svg, #links-menu .sl-ico img { width: 15px; height: 15px; display: block; object-fit: contain; }
+/* narrow windows: the line under Play gets slimmer (the stats step aside by themselves: fitStats) */
 @container (max-width: 880px) { #play-sub { max-width: 160px; } }
 
+/* slim lines under the bar */
 #gv-notes { display: flex; flex-direction: column; }
 #gv-notes > :not([hidden]) { border-bottom: 1px solid var(--vl-border); }
 
+/* the notice board + side column */
 #gv-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; padding: 18px 18px 30px; }
 @container (max-width: 760px) { #gv-body { grid-template-columns: minmax(0, 1fr); } }
 #board { min-width: 0; container: board / inline-size; }
@@ -616,6 +692,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 #board-chips .chip-t::first-letter { text-transform: uppercase; }
 #board-list { display: flex; flex-direction: column; gap: 10px; }
 #board-list.vl-tab-r { animation-duration: .28s; }
+/* a post: picture left (16:9 cover crop, the star pattern if it won't load), text right; narrow board = stacked */
 .post {
   display: flex; align-items: stretch; width: 100%; min-height: 74px; overflow: hidden;
   background: var(--vl-surface-2); border: 1px solid var(--vl-border); border-left: 3px solid var(--vl-border-2); color: var(--darkbrown);
@@ -645,6 +722,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .post-link > span:first-child { display: grid; }
 .post-link svg { width: 12px; height: 12px; display: block; }
 .post-link:hover { color: var(--vl); }
+/* the post body (markdown: renderer/app.js mdBlocks) - clamped with a fade until "Read more" */
 .post-body { font-size: 13px; line-height: 1.6; color: #c4c4ca; overflow-wrap: anywhere; user-select: text; }
 .post-body.clamp { max-height: 10.5em; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 62%, transparent 100%); mask-image: linear-gradient(180deg, #000 62%, transparent 100%); }
 .md > :first-child { margin-top: 0; }
@@ -668,6 +746,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
   .post { flex-direction: column; }
   .post-art { width: 100%; align-self: stretch; border-right: 0; }
 }
+/* a post's picture opened big */
 .sv-stage .art-none { position: absolute; inset: 0; }
 .board-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 46px 20px; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--lightbrown); border: 1px dashed var(--vl-border-2); background: rgba(14, 14, 16, .3); }
 .be-ico { display: grid; color: var(--vl); margin-bottom: 4px; }
@@ -681,6 +760,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .gv-bh .bh-ico svg { width: 14px; height: 14px; display: block; }
 .gv-bn { letter-spacing: 0; color: #85858e; font-variant-numeric: tabular-nums; }
 
+/* achievements */
 #ach-widget.perfect { border-color: #f9e2af; box-shadow: 0 0 14px #f9e2af33; }
 #ach-widget.perfect .box-h, #ach-widget.perfect .bh-ico { color: #f9e2af; }
 .aw-body { display: flex; flex-direction: column; gap: 14px; padding: 12px; }
@@ -734,6 +814,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .aw-chev.up { transform: rotate(-90deg); }
 .aw-chev svg { width: 14px; height: 14px; display: block; }
 
+/* friends playing it */
 .gv-friends { display: flex; flex-direction: column; padding: 5px; }
 .gv-fr { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; background: transparent; color: inherit; text-align: left; transition: background .12s; }
 .gv-fr:hover { background: var(--vl-surface-3); }
@@ -742,6 +823,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .gv-frt b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gv-frt span { font-size: 11.5px; color: var(--vl); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* screenshots */
 #shot-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px; }
 #shot-strip .shot { padding: 0; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--vl-border-2); background: var(--vl-bg); transition: border-color .15s; }
 #shot-strip .shot:hover { border-color: var(--vl); }
@@ -756,6 +838,7 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 #shot-strip.empty .shot-folder { aspect-ratio: auto; height: 32px; flex-direction: row; gap: 7px; }
 .shots-none { font-size: 12px; line-height: 1.5; color: var(--lightbrown); }
 
+/* links + about */
 .gv-links { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
 .gv-links .sl-ico img { width: 17px; height: 17px; object-fit: contain; display: block; }
 .gv-about-in { padding: 12px 14px 14px; }
@@ -767,4 +850,5 @@ body.console-mode .lc-stage + .lc-prog { top: 32px; }
 .gv-by { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--vl-border); font-size: 12px; color: #85858e; }
 .gv-by b { color: var(--darkbrown); font-weight: 600; }
 
+/* console mode: a bigger Play to aim at from the couch */
 body.console-mode #play, body.console-mode #play-beta { height: 58px; }

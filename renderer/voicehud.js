@@ -1,10 +1,13 @@
 'use strict';
 /* global hf, ICONS */
+// Voice HUD - who's in your voice room, drawn over your game. The outline
+// around each picture grows the louder that person (or you) is talking.
 
 const hud = document.querySelector('#hud');
-const rows = new Map();
+const rows = new Map(); // session id -> the .pic box that gets the outline
 let rosterKey = '';
-const SPEAKING_AT = 6;
+const SPEAKING_AT = 6;  // same threshold as the voice engine
+// Nookara accent colors are user-set: only ever use a plain hex color
 const safeColor = c => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '');
 
 function el(tag, props = {}, ...kids) {
@@ -12,7 +15,7 @@ function el(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') n.className = v;
     else if (k === 'text') n.textContent = v;
-    else if (k === 'html') n.innerHTML = v;
+    else if (k === 'html') n.innerHTML = v; // icon strings only
     else n.setAttribute(k, v);
   }
   n.append(...kids.filter(Boolean));
@@ -43,6 +46,7 @@ function render(s) {
   }));
 }
 
+// 0 below the speaking threshold, then 2px growing to 9px as it gets louder
 const spread = level => (level < SPEAKING_AT ? 0 : Math.min(9, 2 + (level - SPEAKING_AT) / 4));
 
 hf.on('voice', render);
